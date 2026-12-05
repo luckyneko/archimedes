@@ -76,9 +76,8 @@ bool RippleMeshExample::onInit(acm::Device& device, const std::vector<RenderCont
 		vd.descriptor = device.createDescriptorSet(m_layout);
 		if (!vd.cameraUniform.valid() || !vd.descriptor.valid())
 			return false;
-		vd.descriptor.setBuffer(0, vd.cameraUniform);
-		vd.descriptor.setBuffer(1, m_scene.vertexBuffer());
-		vd.descriptor.setTexture(2, m_scene.texture(), m_scene.sampler());
+		if (vd.descriptor.setBuffer(0, vd.cameraUniform) || vd.descriptor.setBuffer(1, m_scene.vertexBuffer()) || vd.descriptor.setTexture(2, m_scene.texture(), m_scene.sampler()))
+			return false;
 
 		acm::PipelineConfig config;
 		config.descriptorLayout = m_layout;
@@ -92,12 +91,12 @@ bool RippleMeshExample::onInit(acm::Device& device, const std::vector<RenderCont
 	return true;
 }
 
-void RippleMeshExample::onUpdate(acm::Device&, float time)
+acm::Error RippleMeshExample::onUpdate(acm::Device&, float time)
 {
-	m_scene.update(time); // GPU compute deform (barrier-fenced against the prior frame)
+	return m_scene.update(time); // GPU compute deform (barrier-fenced against the prior frame)
 }
 
-void RippleMeshExample::onRenderView(uint32_t viewIndex, float)
+acm::Error RippleMeshExample::onRenderView(uint32_t viewIndex, float)
 {
 	ViewData& vd = m_viewData[viewIndex];
 
@@ -108,10 +107,11 @@ void RippleMeshExample::onRenderView(uint32_t viewIndex, float)
 	CameraUniform cam;
 	cam.mvp = proj * view;
 	cam.model = tb::identity();
-	vd.cameraUniform.write(&cam, sizeof(cam));
+	if (acm::Error error = vd.cameraUniform.write(&cam, sizeof(cam)))
+		return error;
 
-	m_views[viewIndex]->renderer().render([&](acm::CommandBuffer& cmd, uint32_t)
-										  {
+	return m_views[viewIndex]->renderer().render([&](acm::CommandBuffer& cmd, uint32_t)
+												 {
 											  cmd.bindPipeline(vd.pipeline);
 											  cmd.bindDescriptorSet(vd.pipeline, vd.descriptor);
 											  cmd.bindIndexBuffer(m_indexBuffer);

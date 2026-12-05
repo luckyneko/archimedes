@@ -28,7 +28,7 @@ namespace acm::vulkan
 		// Lifetime
 		RenderTarget() = default;
 		RenderTarget(acm::vulkan::Device& owner, VkImage image, acm::Format format, acm::Extent2D extent, bool depth, acm::SampleCount samples);
-		RenderTarget(acm::vulkan::Device& owner, const acm::Texture& texture, acm::RenderTargetFinish finish, bool depth, acm::SampleCount samples);
+		RenderTarget(acm::vulkan::Device& owner, const acm::Texture& texture, const acm::RenderTargetConfig& config);
 		~RenderTarget();
 		RenderTarget(const RenderTarget&) = delete;
 		RenderTarget& operator=(const RenderTarget&) = delete;

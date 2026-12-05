@@ -49,12 +49,14 @@ public:
 		m_cv.notify_one();
 	}
 
-	// Main thread: block until the kicked frame has been recorded + submitted.
-	void wait()
+	// Main thread: block until the kicked frame has been recorded + submitted, and return
+	// what its onRenderView returned.
+	[[nodiscard]] acm::Error wait()
 	{
 		std::unique_lock<std::mutex> lock(m_mtx);
 		m_cv.wait(lock, [this]
 				  { return m_done; });
+		return m_error;
 	}
 
 	// Main thread: signal the worker to exit and join it. Idempotent.
@@ -87,10 +89,11 @@ private:
 				time = m_time;
 			}
 
-			m_example->onRenderView(m_viewIndex, time);
+			acm::Error error = m_example->onRenderView(m_viewIndex, time);
 
 			{
 				std::lock_guard<std::mutex> lock(m_mtx);
+				m_error = std::move(error);
 				m_done = true;
 			}
 			m_cv.notify_one();
@@ -103,6 +106,7 @@ private:
 	std::mutex m_mtx;
 	std::condition_variable m_cv;
 	float m_time{0.0f};
+	acm::Error m_error;
 	bool m_go{false};
 	bool m_done{true};
 	bool m_quit{false};

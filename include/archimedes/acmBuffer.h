@@ -38,7 +38,7 @@ namespace acm
 		// State
 		void reset();
 		bool valid() const;
-		acm::Error error() const;
+		[[nodiscard]] acm::Error error() const;
 		acm::backend::Buffer* backend() const;
 
 		// Memory
@@ -50,7 +50,7 @@ namespace acm
 		// leaves the rest of the buffer untouched. Host-visible: a memcpy into the
 		// persistent mapping. Device-local: a staging buffer + one-shot copy that waits
 		// idle, so it is a load-time call.
-		acm::Error write(const void* data, size_t size);
+		[[nodiscard]] acm::Error write(const void* data, size_t size);
 
 	private:
 		// Construction

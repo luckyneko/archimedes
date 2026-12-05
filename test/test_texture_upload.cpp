@@ -55,7 +55,7 @@ namespace
 		acm::DescriptorSetLayout layout = device.createDescriptorSetLayout(1);
 		acm::DescriptorSet descriptors = device.createDescriptorSet(layout);
 		REQUIRE(descriptors.valid());
-		descriptors.setTexture(0, source, sampler);
+		REQUIRE_FALSE(descriptors.setTexture(0, source, sampler));
 
 		acm::PipelineShaders shaders;
 		shaders.vertex = device.createShader(acmtest::fullscreenVertSpirv());
@@ -72,7 +72,7 @@ namespace
 		acm::CommandBuffer cmd = pool.allocate();
 		REQUIRE(cmd.valid());
 
-		cmd.begin();
+		REQUIRE_FALSE(cmd.begin());
 		cmd.beginRendering(targetB);
 		cmd.setViewportAndScissor(extent);
 		cmd.bindPipeline(pipeline);
@@ -80,7 +80,7 @@ namespace
 		cmd.draw(3);
 		cmd.endRendering();
 		cmd.copyTextureToBuffer(texB, readback);
-		cmd.end();
+		REQUIRE_FALSE(cmd.end());
 
 		REQUIRE_FALSE(device.submitSync(cmd));
 

@@ -85,7 +85,7 @@ namespace
 		acm::Buffer storage = device.createBuffer(count * sizeof(uint32_t), acm::BufferUsage::Storage);
 		REQUIRE(storage.valid());
 		const std::vector<uint32_t> zeros(count, 0);
-		storage.write(zeros.data(), zeros.size() * sizeof(uint32_t));
+		REQUIRE_FALSE(storage.write(zeros.data(), zeros.size() * sizeof(uint32_t)));
 
 		acm::DescriptorSetLayout layout = device.createDescriptorSetLayout({
 			{0, acm::DescriptorType::StorageBuffer, acm::ShaderStage::Compute},
@@ -93,7 +93,7 @@ namespace
 		REQUIRE(layout.valid());
 		acm::DescriptorSet descriptors = device.createDescriptorSet(layout);
 		REQUIRE(descriptors.valid());
-		descriptors.setBuffer(0, storage);
+		REQUIRE_FALSE(descriptors.setBuffer(0, storage));
 
 		acm::Shader compute = device.createShader(acmtest::computeFillSpirv());
 		REQUIRE(compute.valid());

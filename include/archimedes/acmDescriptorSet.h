@@ -49,34 +49,34 @@ namespace acm
 		// State
 		void reset();
 		bool valid() const;
-		acm::Error error() const;
+		[[nodiscard]] acm::Error error() const;
 		acm::backend::DescriptorSet* backend() const;
 
 		// Writes
 		// Writes a combined image sampler at `binding` (the texture is sampled in
 		// SHADER_READ_ONLY layout — i.e. it was rendered/uploaded ready to sample).
-		acm::Error setTexture(uint32_t binding, const acm::Texture& texture, const acm::Sampler& sampler, uint32_t arrayElement = 0);
+		[[nodiscard]] acm::Error setTexture(uint32_t binding, const acm::Texture& texture, const acm::Sampler& sampler, uint32_t arrayElement = 0);
 
 		// Writes a buffer at `binding` — a uniform or storage descriptor, matching the
 		// layout binding's type. The buffer is host-visible (write it with Buffer::write).
-		acm::Error setBuffer(uint32_t binding, const acm::Buffer& buffer, uint32_t arrayElement = 0);
+		[[nodiscard]] acm::Error setBuffer(uint32_t binding, const acm::Buffer& buffer, uint32_t arrayElement = 0);
 
 		// Writes a dynamic uniform buffer at `binding` (layout type UniformBufferDynamic):
 		// the descriptor covers `elementSize` bytes and the per-draw base offset is given
 		// at bind time via CommandBuffer::bindDescriptorSet(..., dynamicOffset). Lets one
 		// buffer hold many objects' constants. `elementSize` is the size one draw reads.
-		acm::Error setDynamicBuffer(uint32_t binding, const acm::Buffer& buffer, size_t elementSize, uint32_t arrayElement = 0);
+		[[nodiscard]] acm::Error setDynamicBuffer(uint32_t binding, const acm::Buffer& buffer, size_t elementSize, uint32_t arrayElement = 0);
 
 		// Writes a storage image at `binding` (layout type StorageImage) — a shader-
 		// writable image with no sampler, bound in GENERAL layout. The texture must have
 		// been created with `storage`; transition it to General before the shader writes it.
-		acm::Error setStorageImage(uint32_t binding, const acm::Texture& texture, uint32_t arrayElement = 0);
+		[[nodiscard]] acm::Error setStorageImage(uint32_t binding, const acm::Texture& texture, uint32_t arrayElement = 0);
 
 		// Writes a sampled image at `binding` (layout type SampledImage) — a read-only image
 		// with no sampler, bound in SHADER_READ_ONLY layout, for a shader that takes its
 		// sampler from another binding (or reads texels with texelFetch). What an external
 		// renderer with a separate sampler set wants: ImGui's Vulkan backend is one.
-		acm::Error setSampledImage(uint32_t binding, const acm::Texture& texture, uint32_t arrayElement = 0);
+		[[nodiscard]] acm::Error setSampledImage(uint32_t binding, const acm::Texture& texture, uint32_t arrayElement = 0);
 
 	private:
 		// Construction

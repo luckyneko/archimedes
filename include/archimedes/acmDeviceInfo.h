@@ -11,6 +11,7 @@
 #include "archimedes/acmTypes.h"
 #include "archimedes/acmVersion.h"
 
+#include <array>
 #include <string>
 #include <vector>
 
@@ -42,6 +43,25 @@ namespace acm
 		bool fragmentStoresAndAtomics{false};
 	};
 
+	// The device limits a caller sizes its work to, from the physical device's properties: the
+	// curated subset some caller needs, among them every limit archimedes refuses a call for
+	// exceeding, so a caller can keep inside a limit rather than learn it from a refusal. Each is
+	// at least the minimum Vulkan 1.3 guarantees. Reported, not negotiated: DeviceConfig cannot
+	// require one. Extend as a caller needs another.
+	struct DeviceLimits
+	{
+		uint32_t maxImageDimension2D{0}; // texels on a side of a 2D texture
+		// The extent rendering may cover, and a viewport's: with the texture's side, what bounds a
+		// render target drawn whole.
+		uint32_t maxFramebufferWidth{0};
+		uint32_t maxFramebufferHeight{0};
+		std::array<uint32_t, 2> maxViewportDimensions{0, 0};
+		uint32_t maxUniformBufferRange{0}; // bytes one uniform buffer descriptor spans
+		uint32_t maxStorageBufferRange{0}; // bytes one storage buffer descriptor spans
+		// workgroups one dispatch launches, along x, y and z
+		std::array<uint32_t, 3> maxComputeWorkGroupCount{0, 0, 0};
+	};
+
 	struct DeviceConfig
 	{
 		// Required features must be available or device creation fails with an Error.
@@ -59,6 +79,7 @@ namespace acm
 		acm::PhysicalDeviceType type{acm::PhysicalDeviceType::Other};
 		std::vector<acm::QueueInfo> queues;
 		acm::DeviceFeatures features; // what this physical device supports (of the curated set)
+		acm::DeviceLimits limits;	  // what this physical device allows (of the curated set)
 	};
 
 	struct DeviceOption

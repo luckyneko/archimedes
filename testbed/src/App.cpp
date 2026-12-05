@@ -172,18 +172,34 @@ int App::run(Example& example, DeviceChoice deviceChoice)
 				break;
 			glfwPollEvents();
 
-			example.onUpdate(device, time);
+			if (acm::Error error = example.onUpdate(device, time))
+			{
+				fprintf(stderr, "Example onUpdate: %s\n", error.message().c_str());
+				exitCode = 1;
+				break;
+			}
 
+			acm::Error rendered;
 			if (workers.empty())
 			{
-				example.onRenderView(0, time); // single window, inline
+				rendered = example.onRenderView(0, time); // single window, inline
 			}
 			else
 			{
 				for (auto& w : workers)
 					w->kick(time);
 				for (auto& w : workers)
-					w->wait();
+				{
+					const acm::Error error = w->wait();
+					if (!rendered)
+						rendered = error;
+				}
+			}
+			if (rendered)
+			{
+				fprintf(stderr, "Example onRenderView: %s\n", rendered.message().c_str());
+				exitCode = 1;
+				break;
 			}
 
 			time += 0.016f; // fixed step keeps animation clock-free

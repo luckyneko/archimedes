@@ -43,8 +43,8 @@ TEST_CASE("CommandPool allocates a recordable buffer", "[acm][gpu]")
 	REQUIRE(cmd.valid());
 
 	// A bare begin/end (no rendering scope) is a valid recording — must not crash.
-	cmd.begin();
-	cmd.end();
+	REQUIRE_FALSE(cmd.begin());
+	REQUIRE_FALSE(cmd.end());
 
 	// The buffer keeps its pool alive: dropping the pool handle leaves it usable.
 	pool.reset();
@@ -79,12 +79,12 @@ TEST_CASE("Renderer drives frames and records draws", "[acm][gpu]")
 	int recorded = 0;
 	for (int i = 0; i < 5; ++i)
 	{
-		renderer.render([&](acm::CommandBuffer& cmd, uint32_t frameIndex)
-						{
+		REQUIRE_FALSE(renderer.render([&](acm::CommandBuffer& cmd, uint32_t frameIndex)
+									  {
 			REQUIRE(frameIndex < acm::Renderer::MaxFramesInFlight);
 			cmd.bindPipeline(pipeline);
 			cmd.draw(3);
-			++recorded; });
+			++recorded; }));
 	}
 	REQUIRE(recorded == 5);
 }
@@ -193,13 +193,13 @@ TEST_CASE("Renderer runs a compute pre-pass before the draw", "[acm][gpu]")
 	acm::Buffer storage = s.device.createBuffer(kCount * sizeof(uint32_t), acm::BufferUsage::Storage);
 	REQUIRE(storage.valid());
 	std::vector<uint32_t> zeros(kCount, 0);
-	storage.write(zeros.data(), zeros.size() * sizeof(uint32_t));
+	REQUIRE_FALSE(storage.write(zeros.data(), zeros.size() * sizeof(uint32_t)));
 
 	acm::DescriptorSetLayout computeLayout = s.device.createDescriptorSetLayout({
 		{0, acm::DescriptorType::StorageBuffer, acm::ShaderStage::Compute},
 	});
 	acm::DescriptorSet computeSet = s.device.createDescriptorSet(computeLayout);
-	computeSet.setBuffer(0, storage);
+	REQUIRE_FALSE(computeSet.setBuffer(0, storage));
 	acm::ComputePipeline compute = s.device.createComputePipeline(s.device.createShader(acmtest::computeFillSpirv()), computeLayout);
 	REQUIRE(compute.valid());
 
@@ -214,7 +214,7 @@ TEST_CASE("Renderer runs a compute pre-pass before the draw", "[acm][gpu]")
 
 	for (int i = 0; i < 3; ++i)
 	{
-		renderer.render(
+		REQUIRE_FALSE(renderer.render(
 			[&](acm::CommandBuffer& cmd, uint32_t) // pre-pass: compute, outside dynamic rendering
 			{
 				cmd.bindComputePipeline(compute);
@@ -226,7 +226,7 @@ TEST_CASE("Renderer runs a compute pre-pass before the draw", "[acm][gpu]")
 			{
 				cmd.bindPipeline(graphics);
 				cmd.draw(3);
-			});
+			}));
 	}
 
 	// The pre-pass compute ran in-frame: the storage buffer holds its output.

@@ -79,7 +79,8 @@ bool Scene::init(acm::Device& device, acm::Shader computeShader)
 	m_indexBuffer = device.createBuffer(indices.size() * sizeof(uint32_t), acm::BufferUsage::Index);
 	if (!m_vertexBuffer.valid() || !m_indexBuffer.valid())
 		return false;
-	m_indexBuffer.write(indices.data(), indices.size() * sizeof(uint32_t));
+	if (m_indexBuffer.write(indices.data(), indices.size() * sizeof(uint32_t)))
+		return false;
 	m_indexCount = uint32_t(indices.size());
 
 	// Shared mipmapped checkerboard, sampled anisotropically.
@@ -87,7 +88,8 @@ bool Scene::init(acm::Device& device, acm::Shader computeShader)
 	m_texture = device.createTexture(acm::Format::B8G8R8A8_Unorm, acm::Extent2D{256, 256}, acm::TextureConfig{true});
 	if (!m_texture.valid())
 		return false;
-	m_texture.upload(pixels.data(), pixels.size());
+	if (m_texture.upload(pixels.data(), pixels.size()))
+		return false;
 	m_sampler = device.createSampler(16.0f); // anisotropic if supported
 
 	// Compute deform pipeline: writes the SSBO (binding 0) from a time uniform (binding 1).
@@ -102,25 +104,25 @@ bool Scene::init(acm::Device& device, acm::Shader computeShader)
 	m_computePipeline = device.createComputePipeline(computeShader, m_computeLayout);
 	if (!m_computeDescriptor.valid() || !m_computePipeline.valid())
 		return false;
-	m_computeDescriptor.setBuffer(0, m_vertexBuffer);
-	m_computeDescriptor.setBuffer(1, m_paramsBuffer);
+	if (m_computeDescriptor.setBuffer(0, m_vertexBuffer) || m_computeDescriptor.setBuffer(1, m_paramsBuffer))
+		return false;
 
-	update(0.0f); // seed the SSBO so the first frame has geometry
-	return true;
+	return !update(0.0f); // seed the SSBO so the first frame has geometry
 }
 
-void Scene::update(float t)
+acm::Error Scene::update(float t)
 {
 	if (!m_computePipeline.valid())
-		return;
+		return {};
 
 	const float params[4] = {t, 0.0f, 0.0f, 0.0f};
-	m_paramsBuffer.write(params, sizeof(params));
+	if (acm::Error error = m_paramsBuffer.write(params, sizeof(params)))
+		return error;
 
 	// Static, so the recording lambda uses it without a capture on every compiler.
 	static constexpr uint32_t groups = (kGrid + kLocalSize - 1) / kLocalSize;
-	m_device->submitSync([this](acm::CommandBuffer& cmd)
-						 {
+	return m_device->submitSync([this](acm::CommandBuffer& cmd)
+								{
 							// Bracket the dispatch with barriers so the shared SSBO is synced
 							// purely by queue-submission-order dependencies (not a wait-idle):
 							// wait for the previous frame's vertex reads before overwriting it

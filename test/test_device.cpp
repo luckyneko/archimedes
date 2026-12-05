@@ -47,6 +47,39 @@ TEST_CASE("Device creates on a graphics queue", "[acm][gpu]")
 	REQUIRE(lockedQueue == queue);
 }
 
+TEST_CASE("Device limits are the physical device's and at least what Vulkan 1.3 guarantees", "[acm][gpu]")
+{
+	acm::Instance instance = acmtest::createInstance();
+	acmtest::requireInstance(instance);
+
+	const acm::DeviceOption option = acmtest::selectGraphicsOption(instance);
+	acm::Device device = instance.createDevice(option);
+	REQUIRE(device.valid());
+	const acm::DeviceLimits& limits = device.deviceInfo().limits;
+
+	VkPhysicalDeviceProperties properties = {};
+	vkGetPhysicalDeviceProperties(acm::interop::physicalDevice(device), &properties);
+	CHECK(limits.maxImageDimension2D == properties.limits.maxImageDimension2D);
+	CHECK(limits.maxFramebufferWidth == properties.limits.maxFramebufferWidth);
+	CHECK(limits.maxFramebufferHeight == properties.limits.maxFramebufferHeight);
+	CHECK(limits.maxViewportDimensions[0] == properties.limits.maxViewportDimensions[0]);
+	CHECK(limits.maxViewportDimensions[1] == properties.limits.maxViewportDimensions[1]);
+	CHECK(limits.maxUniformBufferRange == properties.limits.maxUniformBufferRange);
+	CHECK(limits.maxStorageBufferRange == properties.limits.maxStorageBufferRange);
+	for (size_t axis = 0; axis < 3; ++axis)
+		CHECK(limits.maxComputeWorkGroupCount[axis] == properties.limits.maxComputeWorkGroupCount[axis]);
+
+	CHECK(limits.maxImageDimension2D >= 4096);
+	CHECK(limits.maxFramebufferWidth >= 4096);
+	CHECK(limits.maxFramebufferHeight >= 4096);
+	CHECK(limits.maxViewportDimensions[0] >= 4096);
+	CHECK(limits.maxViewportDimensions[1] >= 4096);
+	CHECK(limits.maxUniformBufferRange >= 16384);
+	CHECK(limits.maxStorageBufferRange >= (uint32_t(1) << 27));
+	for (uint32_t groups : limits.maxComputeWorkGroupCount)
+		CHECK(groups >= 65535);
+}
+
 TEST_CASE("Device feature config controls optional and required features", "[acm][gpu]")
 {
 	acm::Instance instance = acmtest::createInstance();

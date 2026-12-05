@@ -84,11 +84,11 @@ TEST_CASE("depth testing rejects farther fragments", "[acm][gpu]")
 			const Mat4 mvp = translateZ(z);
 			acm::Buffer xform = device.createBuffer(sizeof(mvp), acm::BufferUsage::Uniform);
 			acm::Buffer col = device.createBuffer(sizeof(rgba), acm::BufferUsage::Uniform);
-			xform.write(&mvp, sizeof(mvp));
-			col.write(rgba, sizeof(rgba));
+			REQUIRE_FALSE(xform.write(&mvp, sizeof(mvp)));
+			REQUIRE_FALSE(col.write(rgba, sizeof(rgba)));
 			acm::DescriptorSet set = device.createDescriptorSet(layout);
-			set.setBuffer(0, xform);
-			set.setBuffer(1, col);
+			REQUIRE_FALSE(set.setBuffer(0, xform));
+			REQUIRE_FALSE(set.setBuffer(1, col));
 			return std::make_tuple(set, xform, col);
 		};
 		const float green[4] = {0.0f, 1.0f, 0.0f, 1.0f};
@@ -103,7 +103,7 @@ TEST_CASE("depth testing rejects farther fragments", "[acm][gpu]")
 		acm::CommandBuffer cmd = pool.allocate();
 		REQUIRE(cmd.valid());
 
-		cmd.begin();
+		REQUIRE_FALSE(cmd.begin());
 		cmd.beginRendering(target);
 		cmd.setViewportAndScissor(extent);
 		cmd.bindPipeline(pipeline);
@@ -113,7 +113,7 @@ TEST_CASE("depth testing rejects farther fragments", "[acm][gpu]")
 		cmd.draw(3);
 		cmd.endRendering();
 		cmd.copyTextureToBuffer(color, readback);
-		cmd.end();
+		REQUIRE_FALSE(cmd.end());
 
 		REQUIRE_FALSE(device.submitSync(cmd));
 
@@ -239,8 +239,8 @@ TEST_CASE("a pipeline without depth testing renders into a depth-bearing target"
 			REQUIRE_FALSE(xform.write(&mvp, sizeof(mvp)));
 			REQUIRE_FALSE(col.write(rgba, sizeof(rgba)));
 			acm::DescriptorSet set = device.createDescriptorSet(layout);
-			set.setBuffer(0, xform);
-			set.setBuffer(1, col);
+			REQUIRE_FALSE(set.setBuffer(0, xform));
+			REQUIRE_FALSE(set.setBuffer(1, col));
 			return set;
 		};
 		const float green[4] = {0.0f, 1.0f, 0.0f, 1.0f};

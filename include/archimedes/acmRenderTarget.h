@@ -33,7 +33,7 @@ namespace acm
 		// State
 		void reset();
 		bool valid() const;
-		acm::Error error() const;
+		[[nodiscard]] acm::Error error() const;
 		acm::backend::RenderTarget* backend() const;
 
 		// Properties

@@ -37,7 +37,7 @@ namespace acm
 		// State
 		void reset();
 		bool valid() const;
-		acm::Error error() const;
+		[[nodiscard]] acm::Error error() const;
 		acm::backend::Renderer* backend() const;
 
 		// Frames
@@ -47,9 +47,9 @@ namespace acm
 		// keep every recorded resource alive until render() returns (dropping one inside a
 		// callback can destroy it before the frame is submitted; see acmCommandBuffer.h,
 		// Lifetime). A DescriptorSet retains what is written into it.
-		acm::Error render(const std::function<void(acm::CommandBuffer& cmd, uint32_t frameIndex)>& record);
-		acm::Error render(const std::function<void(acm::CommandBuffer& cmd, uint32_t frameIndex)>& prePass,
-						  const std::function<void(acm::CommandBuffer& cmd, uint32_t frameIndex)>& record);
+		[[nodiscard]] acm::Error render(const std::function<void(acm::CommandBuffer& cmd, uint32_t frameIndex)>& record);
+		[[nodiscard]] acm::Error render(const std::function<void(acm::CommandBuffer& cmd, uint32_t frameIndex)>& prePass,
+										const std::function<void(acm::CommandBuffer& cmd, uint32_t frameIndex)>& record);
 
 	private:
 		// Construction

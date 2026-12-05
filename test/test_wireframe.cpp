@@ -64,7 +64,7 @@ TEST_CASE("wireframe polygon mode draws only edges", "[acm][gpu]")
 	acm::CommandBuffer cmd = pool.allocate();
 	REQUIRE(cmd.valid());
 
-	cmd.begin();
+	REQUIRE_FALSE(cmd.begin());
 	cmd.beginRendering(targetFill);
 	cmd.setViewportAndScissor(extent);
 	cmd.bindPipeline(pipeFill);
@@ -78,7 +78,7 @@ TEST_CASE("wireframe polygon mode draws only edges", "[acm][gpu]")
 	cmd.draw(3);
 	cmd.endRendering();
 	cmd.copyTextureToBuffer(texWire, rbWire);
-	cmd.end();
+	REQUIRE_FALSE(cmd.end());
 
 	REQUIRE_FALSE(device.submitSync(cmd));
 

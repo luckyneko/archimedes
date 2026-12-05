@@ -367,6 +367,14 @@ namespace acm::vulkan
 			device.features.samplerAnisotropy = features.features.samplerAnisotropy == VK_TRUE;
 			device.features.sampleRateShading = features.features.sampleRateShading == VK_TRUE;
 			device.features.fragmentStoresAndAtomics = features.features.fragmentStoresAndAtomics == VK_TRUE;
+			const VkPhysicalDeviceLimits& limits = properties.properties.limits;
+			device.limits.maxImageDimension2D = limits.maxImageDimension2D;
+			device.limits.maxFramebufferWidth = limits.maxFramebufferWidth;
+			device.limits.maxFramebufferHeight = limits.maxFramebufferHeight;
+			device.limits.maxViewportDimensions = {limits.maxViewportDimensions[0], limits.maxViewportDimensions[1]};
+			device.limits.maxUniformBufferRange = limits.maxUniformBufferRange;
+			device.limits.maxStorageBufferRange = limits.maxStorageBufferRange;
+			device.limits.maxComputeWorkGroupCount = {limits.maxComputeWorkGroupCount[0], limits.maxComputeWorkGroupCount[1], limits.maxComputeWorkGroupCount[2]};
 
 			uint32_t queueFamilyCount = 0;
 			vkGetPhysicalDeviceQueueFamilyProperties2(physicalDevice, &queueFamilyCount, nullptr);

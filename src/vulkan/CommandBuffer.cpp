@@ -452,7 +452,7 @@ namespace acm::vulkan
 		return {};
 	}
 
-	acm::Error CommandBuffer::transitionImage(const Texture* texture, acm::ImageLayout from, acm::ImageLayout to)
+	acm::Error CommandBuffer::transitionImage(const Texture* texture, acm::ImageLayout from, acm::ImageLayout to, const acm::ShaderStage* stages)
 	{
 		constexpr const char* call = "transitionImage";
 		if (acm::Error error = requireRecording(call))
@@ -467,7 +467,9 @@ namespace acm::vulkan
 			return fail(callError(call, "depth textures are not supported"));
 		if (to == acm::ImageLayout::Undefined)
 			return fail(callError(call, "cannot transition to ImageLayout::Undefined"));
-		texture->recordTransition(m_commandBuffer, from, to);
+		if (stages && uint32_t(*stages) == 0)
+			return fail(callError(call, "stages must be non-empty"));
+		texture->recordTransition(m_commandBuffer, from, to, stages);
 		return {};
 	}
 

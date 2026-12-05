@@ -69,14 +69,14 @@ TEST_CASE("MSAA resolves edges to intermediate coverage", "[acm][gpu]")
 
 		acm::CommandPool pool = device.createCommandPool();
 		acm::CommandBuffer cmd = pool.allocate();
-		cmd.begin();
+		REQUIRE_FALSE(cmd.begin());
 		cmd.beginRendering(target);
 		cmd.setViewportAndScissor(extent);
 		cmd.bindPipeline(pipeline);
 		cmd.draw(3);
 		cmd.endRendering();
 		cmd.copyTextureToBuffer(tex, readback);
-		cmd.end();
+		REQUIRE_FALSE(cmd.end());
 
 		REQUIRE_FALSE(device.submitSync(cmd));
 	};
@@ -135,14 +135,14 @@ TEST_CASE("per-sample shading pipeline renders", "[acm][gpu]")
 	acm::Buffer readback = device.createBuffer(size_t(kSize) * kSize * 4, acm::BufferUsage::TransferDst);
 	acm::CommandPool pool = device.createCommandPool();
 	acm::CommandBuffer cmd = pool.allocate();
-	cmd.begin();
+	REQUIRE_FALSE(cmd.begin());
 	cmd.beginRendering(target);
 	cmd.setViewportAndScissor(extent);
 	cmd.bindPipeline(pipeline);
 	cmd.draw(3);
 	cmd.endRendering();
 	cmd.copyTextureToBuffer(tex, readback);
-	cmd.end();
+	REQUIRE_FALSE(cmd.end());
 
 	REQUIRE_FALSE(device.submitSync(cmd));
 

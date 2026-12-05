@@ -55,8 +55,8 @@ bool MirrorExample::onInit(acm::Device& device, const std::vector<RenderContext*
 	m_cubeUniform = device.createBuffer(sizeof(CubeUniform), acm::BufferUsage::Uniform);
 	if (!m_cubeVertices.valid() || !m_cubeIndices.valid() || !m_cubeUniform.valid())
 		return false;
-	m_cubeVertices.write(verts.data(), vertexBytes);
-	m_cubeIndices.write(indices.data(), indices.size() * sizeof(uint32_t));
+	if (m_cubeVertices.write(verts.data(), vertexBytes) || m_cubeIndices.write(indices.data(), indices.size() * sizeof(uint32_t)))
+		return false;
 	m_cubeIndexCount = uint32_t(indices.size());
 
 	m_cubeLayout = device.createDescriptorSetLayout({
@@ -67,7 +67,8 @@ bool MirrorExample::onInit(acm::Device& device, const std::vector<RenderContext*
 	m_cubeDescriptor = device.createDescriptorSet(m_cubeLayout);
 	if (!m_cubeDescriptor.valid())
 		return false;
-	m_cubeDescriptor.setBuffer(0, m_cubeUniform);
+	if (m_cubeDescriptor.setBuffer(0, m_cubeUniform))
+		return false;
 
 	acm::PipelineShaders cubeShaders;
 	cubeShaders.vertex = tb::loadShader(device, "cube_instanced.vert.spv");
@@ -93,7 +94,8 @@ bool MirrorExample::onInit(acm::Device& device, const std::vector<RenderContext*
 	m_quadDescriptor = device.createDescriptorSet(m_quadLayout);
 	if (!m_quadDescriptor.valid())
 		return false;
-	m_quadDescriptor.setTexture(0, m_offscreenColor, m_sampler);
+	if (m_quadDescriptor.setTexture(0, m_offscreenColor, m_sampler))
+		return false;
 
 	acm::PipelineShaders quadShaders;
 	quadShaders.vertex = tb::loadShader(device, "fullscreen.vert.spv");
@@ -104,7 +106,7 @@ bool MirrorExample::onInit(acm::Device& device, const std::vector<RenderContext*
 	return m_quadPipeline.valid();
 }
 
-void MirrorExample::onUpdate(acm::Device& device, float time)
+acm::Error MirrorExample::onUpdate(acm::Device& device, float time)
 {
 	// The single offscreen texture is written + sampled each frame; idle first so this
 	// frame's render doesn't clobber the previous frame's still-in-flight sample.
@@ -120,12 +122,12 @@ void MirrorExample::onUpdate(acm::Device& device, float time)
 	cam.color[1] = 0.6f;
 	cam.color[2] = 0.25f;
 	cam.color[3] = 1.0f;
-	m_cubeUniform.write(&cam, sizeof(cam));
+	return m_cubeUniform.write(&cam, sizeof(cam));
 }
 
-void MirrorExample::onRenderView(uint32_t viewIndex, float)
+acm::Error MirrorExample::onRenderView(uint32_t viewIndex, float)
 {
-	m_views[viewIndex]->renderer().render(
+	return m_views[viewIndex]->renderer().render(
 		[&](acm::CommandBuffer& cmd, uint32_t) // pre-pass: render the cube into the offscreen texture
 		{
 			cmd.beginRendering(m_offscreenTarget, 0.06f, 0.10f, 0.12f, 1.0f);

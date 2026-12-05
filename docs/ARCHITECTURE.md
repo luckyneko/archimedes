@@ -232,6 +232,18 @@ consumer that did not require a feature degrades when it is off rather than prod
 invalid object, and logs a warning to its instance's log handler: a pipeline falls back to fill
 mode, line width 1 or no sample shading, and a sampler to isotropic filtering.
 
+**Device limits.** `DeviceLimits` ([acmDeviceInfo.h](../include/archimedes/acmDeviceInfo.h)) is
+the curated set of limits a caller sizes its work to: what bounds a render target drawn whole
+(`maxImageDimension2D`, `maxFramebufferWidth` and `maxFramebufferHeight`,
+`maxViewportDimensions`), `maxUniformBufferRange`, `maxStorageBufferRange` and
+`maxComputeWorkGroupCount`. It holds every limit a call is refused for exceeding (a descriptor
+write past a buffer range, a dispatch past the group count), so a caller can keep inside one
+instead of learning it from the refusal. Enumeration fills `DeviceInfo::limits` from the physical
+device's properties, so a caller reads them before creating a device (`Instance::devices()`) or
+from one (`Device::deviceInfo()`). Limits are reported, not negotiated: `DeviceConfig` has nothing
+to require, and a caller that needs more than a device allows picks another device or asks for
+less.
+
 **Surfaces.** `acm::interop::adoptSurface(instance, VkSurfaceKHR)` wraps a surface created
 by external code (the testbed's GLFW windows). Ownership of the `VkSurfaceKHR` moves to
 Archimedes; the caller keeps the native window alive until the `acm::Surface` is reset.
@@ -284,9 +296,12 @@ Render-finished (present-wait) semaphores are per swapchain image, because no fe
 a present's wait but acquiring the same image again does; they are rebuilt when the
 swapchain's generation changes. Renderer teardown waits the device idle before destroying
 them. A render target's begin barrier orders a swapchain image after the acquire wait (at
-color-attachment output) and an offscreen texture after its own finish-state read
-(`Sampled` or `CopySrc`); MSAA and depth images are ordered after their previous attachment
-writes.
+color-attachment output) and an offscreen texture after its own finish-state read: a copy
+after `CopySrc`, and after `Sampled` the shader stages `RenderTargetConfig::sampledBy`
+names, so a compute dispatch that read the texture finishes before the next pass clears it.
+MSAA and depth images are ordered after their previous attachment writes. A use of the
+texture after a transition by hand is not waited for: finish the target for the stage that
+reads it instead.
 
 **Recreation.** `SwapChain::recreate()` ([SwapChain.cpp](../src/vulkan/SwapChain.cpp))
 waits the device idle (`Device::waitIdle()`, under the queue mutex), rebuilds at the
@@ -362,6 +377,15 @@ load-time tool). `Device::submitSync(commandBuffer)` submits an ended buffer as 
 refuses one still recording; check `error()` first when partial work must not run. The
 renderer handles errors as described under the frame loop.
 
+The recording calls are the only public calls returning an `acm::Error` that are not
+`[[nodiscard]]`, because the sticky error already carries what they return. `begin()`,
+`end()`, `error()`, `Renderer::render` and both `Device::submitSync` overloads are marked,
+so the one check a run of recording calls relies on cannot be dropped. A recording call
+still needs its own check where a later call in the same recording depends on it. A draw
+does not check what is bound or set before it, so a refused bind followed by an accepted
+draw records the draw against whatever was bound earlier. The whole recording is refused
+in the end, but a caller that checks only the draw sees it succeed.
+
 **Recorded resources are not retained.** A command buffer holds no reference to the
 buffers, textures, pipelines, descriptor sets or offscreen targets it records. Keep them
 alive until the submission that uses them has been made, that is until `render()` or
@@ -375,10 +399,18 @@ The rule is written in the public headers; whether command buffers should retain
 **Barriers.** `bufferBarrier(buffer, srcStage, dstStage)` is a conservative shader
 read|write dependency between two non-empty `ShaderStage` sets, covering read-after-write,
 write-after-read and write-after-write on a storage buffer, both within one command buffer
-and across submissions in queue order. `transitionImage(texture, from, to)` is an image
-barrier over a neutral `ImageLayout` (`Undefined`, `General`, `ShaderReadOnly`,
-`TransferSrc`, `TransferDst`) that infers conservative access and stages. There is no
+and across submissions in queue order. `transitionImage(texture, from, to[, stages])` is an
+image barrier over a neutral `ImageLayout` (`Undefined`, `General`, `ShaderReadOnly`,
+`TransferSrc`, `TransferDst`) that infers conservative access. A transfer layout's stage is
+the transfer stage; a shader layout's (`General`, `ShaderReadOnly`) is the `ShaderStage` set
+given, or without one, compute for `General` and fragment for `ShaderReadOnly`. There is no
 automatic layout tracking.
+
+Each barrier archimedes records runs from the stage that produced an image to the stage
+that consumes it. A dependency chained through a stage that no command between the two
+barriers uses (a finish into the transfer stage, then a transition from it into compute) is
+valid Vulkan, but MoltenVK 1.4.1, whose barriers are Metal fences, does not carry it: the
+consumer can start before the producer is done ([ROUGH-EDGES.md](ROUGH-EDGES.md)).
 
 ## Textures, buffers and memory
 
@@ -441,8 +473,10 @@ keeps formats, views and layouts out of the public headers.
 
 **Offscreen targets.** `Device::createRenderTarget(texture, RenderTargetConfig)` renders
 into a single-level color `Texture`. `RenderTargetConfig::finish` sets the final layout so
-no manual barrier is needed: `Sampled` leaves it `SHADER_READ_ONLY` for a later pass,
-`CopySrc` leaves it `TRANSFER_SRC` for `CommandBuffer::copyTextureToBuffer`.
+no manual barrier is needed: `Sampled` leaves it `SHADER_READ_ONLY` for the shader stages
+`RenderTargetConfig::sampledBy` names (a later pass's fragment shader by default, or a
+compute dispatch reading it as a sampled image), and `CopySrc` leaves it `TRANSFER_SRC` for
+`CommandBuffer::copyTextureToBuffer`. An empty `sampledBy` with `Sampled` fails creation.
 
 **Depth.** `RenderTargetConfig::depth` or `SwapChainConfig::depth` gives the target an owned
 `D32_Sfloat` depth texture (each swapchain image gets its own), cleared to 1.0 by
@@ -494,8 +528,9 @@ pipeline with `PipelineConfig::descriptorLayout` and record `bindPipeline`, then
 **Writes** ([acmDescriptorSet.h](../include/archimedes/acmDescriptorSet.h)):
 `setTexture(binding, texture, sampler[, element])`, `setBuffer(binding, buffer[, element])`
 (uniform or storage, matching the binding), `setDynamicBuffer(binding, buffer, elementSize)`,
-`setStorageImage(binding, texture)` and `setSampledImage(binding, texture)`. Each returns an
-`acm::Error` and changes nothing when the set is invalid, the binding is not in the layout,
+`setStorageImage(binding, texture)` and `setSampledImage(binding, texture)`. Each returns a
+`[[nodiscard]]` `acm::Error`, since nothing else records a refused write, and changes nothing
+when the set is invalid, the binding is not in the layout,
 the element is past the binding's count, the binding's type does not match the call, or a
 resource is invalid, owned by another device or unusable there: a depth texture, a buffer
 past the device's uniform or storage range limit, a zero element size, a buffer whose usage
@@ -545,9 +580,13 @@ rendering scope. The resources it reads and writes are ordinary descriptors with
 image. One-shot compute runs through `Device::submitSync(record)`. Per-frame compute that
 feeds the draws goes in the renderer's `prePass`, in the same command buffer as the draws
 with a `bufferBarrier` or `transitionImage` between them, so it needs no extra submit
-(`test_renderer.cpp`). Across separate submissions, barriers order work in queue order:
-the testbed brackets its mesh deformation with `bufferBarrier(Vertex, Compute)` before and
-`bufferBarrier(Compute, Vertex)` after, instead of waiting the device idle each frame.
+(`test_renderer.cpp`). Compute that reads a rendered texture takes a target finished
+`Sampled` with `sampledBy = ShaderStage::Compute` and a `SampledImage` descriptor
+(`texelFetch`), so drawing, reading and drawing again record into one command buffer with
+no barrier by hand (`test_compute.cpp`). Across separate submissions, barriers order work
+in queue order: the testbed brackets its mesh deformation with
+`bufferBarrier(Vertex, Compute)` before and `bufferBarrier(Compute, Vertex)` after, instead
+of waiting the device idle each frame.
 
 ## Diagnostics
 

@@ -58,8 +58,8 @@ TEST_CASE("indexed draw from vertex + index buffers", "[acm][gpu]")
 	acm::Buffer indexBuffer = device.createBuffer(sizeof(indices), acm::BufferUsage::Index);
 	REQUIRE(vertexBuffer.valid());
 	REQUIRE(indexBuffer.valid());
-	vertexBuffer.write(vertices, sizeof(vertices));
-	indexBuffer.write(indices, sizeof(indices));
+	REQUIRE_FALSE(vertexBuffer.write(vertices, sizeof(vertices)));
+	REQUIRE_FALSE(indexBuffer.write(indices, sizeof(indices)));
 
 	acm::PipelineShaders shaders;
 	shaders.vertex = device.createShader(acmtest::vertexColorVertSpirv());
@@ -80,7 +80,7 @@ TEST_CASE("indexed draw from vertex + index buffers", "[acm][gpu]")
 	acm::CommandBuffer cmd = pool.allocate();
 	REQUIRE(cmd.valid());
 
-	cmd.begin();
+	REQUIRE_FALSE(cmd.begin());
 	cmd.beginRendering(target);
 	cmd.setViewportAndScissor(extent);
 	cmd.bindPipeline(pipeline);
@@ -89,7 +89,7 @@ TEST_CASE("indexed draw from vertex + index buffers", "[acm][gpu]")
 	cmd.drawIndexed(3);
 	cmd.endRendering();
 	cmd.copyTextureToBuffer(texture, readback);
-	cmd.end();
+	REQUIRE_FALSE(cmd.end());
 
 	REQUIRE_FALSE(device.submitSync(cmd));
 

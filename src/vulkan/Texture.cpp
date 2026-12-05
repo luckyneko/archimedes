@@ -174,10 +174,10 @@ namespace acm::vulkan
 		vkCmdCopyImageToBuffer(commandBuffer, m_image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, vkBuffer, 1, &region);
 	}
 
-	void Texture::recordTransition(VkCommandBuffer commandBuffer, acm::ImageLayout from, acm::ImageLayout to) const
+	void Texture::recordTransition(VkCommandBuffer commandBuffer, acm::ImageLayout from, acm::ImageLayout to, const acm::ShaderStage* stages) const
 	{
-		const VkLayoutInfo source = toVk(from);
-		const VkLayoutInfo destination = toVk(to);
+		const VkLayoutInfo source = stages ? toVk(from, *stages) : toVk(from);
+		const VkLayoutInfo destination = stages ? toVk(to, *stages) : toVk(to);
 		VkImageMemoryBarrier2 barrier = {};
 		barrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2;
 		barrier.srcStageMask = source.stage;

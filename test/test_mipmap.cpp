@@ -56,7 +56,7 @@ TEST_CASE("mipmaps are generated and sampled", "[acm][gpu]")
 	auto sampleTopMip = [&](acm::Texture tex)
 	{
 		acm::DescriptorSet descriptors = device.createDescriptorSet(layout);
-		descriptors.setTexture(0, tex, sampler);
+		REQUIRE_FALSE(descriptors.setTexture(0, tex, sampler));
 
 		acm::Texture out = device.createTexture(acm::Format::B8G8R8A8_Unorm, extent);
 		acm::RenderTarget target = device.createRenderTarget(out, acm::RenderTargetConfig{acm::RenderTargetFinish::CopySrc});
@@ -74,7 +74,7 @@ TEST_CASE("mipmaps are generated and sampled", "[acm][gpu]")
 
 		acm::CommandPool pool = device.createCommandPool();
 		acm::CommandBuffer cmd = pool.allocate();
-		cmd.begin();
+		REQUIRE_FALSE(cmd.begin());
 		cmd.beginRendering(target);
 		cmd.setViewportAndScissor(extent);
 		cmd.bindPipeline(pipeline);
@@ -82,7 +82,7 @@ TEST_CASE("mipmaps are generated and sampled", "[acm][gpu]")
 		cmd.draw(3);
 		cmd.endRendering();
 		cmd.copyTextureToBuffer(out, readback);
-		cmd.end();
+		REQUIRE_FALSE(cmd.end());
 
 		REQUIRE_FALSE(device.submitSync(cmd));
 		return readback;

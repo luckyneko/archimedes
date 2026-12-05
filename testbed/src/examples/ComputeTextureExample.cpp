@@ -31,8 +31,9 @@ bool ComputeTextureExample::onInit(acm::Device& device, const std::vector<Render
 
 	// Leave it in SHADER_READ_ONLY so every frame's pre-pass can uniformly do
 	// ShaderReadOnly -> General (write) -> ShaderReadOnly (sample).
-	device.submitSync([&](acm::CommandBuffer& cmd)
-					  { cmd.transitionImage(m_image, acm::ImageLayout::Undefined, acm::ImageLayout::ShaderReadOnly); });
+	if (device.submitSync([&](acm::CommandBuffer& cmd)
+						  { cmd.transitionImage(m_image, acm::ImageLayout::Undefined, acm::ImageLayout::ShaderReadOnly); }))
+		return false;
 
 	// Compute side: storage image (0) + a ringed time uniform (1).
 	m_computeLayout = device.createDescriptorSetLayout({
@@ -51,8 +52,8 @@ bool ComputeTextureExample::onInit(acm::Device& device, const std::vector<Render
 		m_computeSets[f] = device.createDescriptorSet(m_computeLayout);
 		if (!m_timeUniforms[f].valid() || !m_computeSets[f].valid())
 			return false;
-		m_computeSets[f].setStorageImage(0, m_image);
-		m_computeSets[f].setBuffer(1, m_timeUniforms[f]);
+		if (m_computeSets[f].setStorageImage(0, m_image) || m_computeSets[f].setBuffer(1, m_timeUniforms[f]))
+			return false;
 	}
 
 	// Graphics side: a fullscreen draw sampling the image.
@@ -62,7 +63,8 @@ bool ComputeTextureExample::onInit(acm::Device& device, const std::vector<Render
 	m_graphicsSet = device.createDescriptorSet(m_graphicsLayout);
 	if (!m_graphicsSet.valid())
 		return false;
-	m_graphicsSet.setTexture(0, m_image, m_sampler);
+	if (m_graphicsSet.setTexture(0, m_image, m_sampler))
+		return false;
 
 	acm::PipelineShaders shaders;
 	shaders.vertex = tb::loadShader(device, "fullscreen.vert.spv");
@@ -73,19 +75,24 @@ bool ComputeTextureExample::onInit(acm::Device& device, const std::vector<Render
 	return m_graphics.valid();
 }
 
-void ComputeTextureExample::onUpdate(acm::Device&, float time)
+acm::Error ComputeTextureExample::onUpdate(acm::Device&, float time)
 {
 	m_time = time; // consumed in the pre-pass (which knows the in-flight slot)
+	return {};
 }
 
-void ComputeTextureExample::onRenderView(uint32_t viewIndex, float)
+acm::Error ComputeTextureExample::onRenderView(uint32_t viewIndex, float)
 {
-	m_views[viewIndex]->renderer().render(
+	// The uniform write is not a recording call, so its error is not the renderer's.
+	acm::Error written;
+	const acm::Error rendered = m_views[viewIndex]->renderer().render(
 		[&](acm::CommandBuffer& cmd, uint32_t frame) // pre-pass: compute the image
 		{
 			// Write this slot's time uniform (safe: the renderer waited this slot's fence).
 			const float params[4] = {m_time, float(kImageSize), float(kImageSize), 0.0f};
-			m_timeUniforms[frame].write(params, sizeof(params));
+			written = m_timeUniforms[frame].write(params, sizeof(params));
+			if (written)
+				return;
 
 			cmd.transitionImage(m_image, acm::ImageLayout::ShaderReadOnly, acm::ImageLayout::General);
 			cmd.bindComputePipeline(m_compute);
@@ -99,6 +106,7 @@ void ComputeTextureExample::onRenderView(uint32_t viewIndex, float)
 			cmd.bindDescriptorSet(m_graphics, m_graphicsSet);
 			cmd.draw(3);
 		});
+	return written ? written : rendered;
 }
 
 void ComputeTextureExample::onShutdown()

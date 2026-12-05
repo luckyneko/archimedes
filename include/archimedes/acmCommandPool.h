@@ -31,7 +31,7 @@ namespace acm
 		// State
 		void reset();
 		bool valid() const;
-		acm::Error error() const;
+		[[nodiscard]] acm::Error error() const;
 		acm::backend::CommandPool* backend() const;
 
 		// Allocation

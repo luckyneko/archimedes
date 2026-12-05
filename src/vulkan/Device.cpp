@@ -456,7 +456,7 @@ namespace acm::vulkan
 		if (!texture.valid() || &texture.backend()->owner() != this)
 			return acm::RenderTarget(acm::Error("failed to create render target from invalid texture"));
 		auto inserted = emplaceResource(m_renderTargets, [this, &texture, config]
-										{ return RenderTarget(*this, texture, config.finish, config.depth, config.samples); });
+										{ return RenderTarget(*this, texture, config); });
 		if (!inserted.valid())
 			return acm::RenderTarget(constructionError(std::move(inserted.error), "failed to create render target"));
 		return acm::RenderTarget(std::move(inserted.resource));

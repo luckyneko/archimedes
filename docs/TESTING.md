@@ -55,14 +55,14 @@ descriptors, ...) run anywhere with a graphics queue.
 | Area | Files |
 |---|---|
 | Handles, pools, deferred destruction | `test_handles.cpp`, `test_resource_pool.cpp` (including a bounded concurrent stress test), `test_deferred_destroy_queue.cpp` |
-| Instance, device, surface, swapchain | `test_instance.cpp`, `test_device.cpp` (feature config, invalid/moved/reset devices), `test_surface.cpp`, `test_swapchain.cpp` |
+| Instance, device, surface, swapchain | `test_instance.cpp`, `test_device.cpp` (feature config, limits, invalid/moved/reset devices), `test_surface.cpp`, `test_swapchain.cpp` |
 | CPU device | `test_cpu_device.cpp`: preference presets, the thread cap, direct loading with every loader-found driver hidden (what an elevated Windows process sees), `cpuDriver` off, ranking, and one compute shader giving identical results on a hardware device and the CPU device |
 | Frame loop | `test_renderer.cpp` (frames, a recording error that is returned while rendering continues, a compute pre-pass), `test_renderer_threads.cpp` (two renderers on two threads through recreation) |
-| Recording and pipelines | `test_recording_errors.cpp` (invalid, stale and other-device arguments, first error wins across copies, `submitSync` refusal, a retired target), `test_pipeline.cpp`, `test_pipeline_state.cpp` (presets, cull mode and front face), `test_wireframe.cpp`, `test_multipass.cpp` |
+| Recording and pipelines | `test_recording_errors.cpp` (invalid, stale and other-device arguments, a dispatch past the device's limit, first error wins across copies, `submitSync` refusal, a retired target), `test_pipeline.cpp`, `test_pipeline_state.cpp` (presets, cull mode and front face), `test_wireframe.cpp`, `test_multipass.cpp` |
 | Render targets | `test_texture.cpp` (render-to-texture readback), `test_depth.cpp` (rejection, compare ops, a non-depth pipeline on a depth target), `test_msaa.cpp` (resolved edges, per-sample shading) |
 | Resources | `test_buffer.cpp` (heap by usage, write validation), `test_allocator.cpp` (block sharing, buffer/texture separation), `test_texture_upload.cpp` (upload and its validation), `test_mipmap.cpp` (generated top mip, levels limited to what upload can generate), `test_sampler.cpp`, `test_anisotropy.cpp` |
 | Descriptors | `test_vertexbuffer.cpp`, `test_uniform.cpp`, `test_dynamic_uniform.cpp`, `test_descriptors.cpp` (storage buffer, multi-stage uniform, arrays, sampled image, write validation, retention after the caller drops its wrappers), `test_storage_image.cpp` |
-| Compute | `test_compute.cpp` (a dispatch fills a storage buffer; a barrier carries a compute write into a fragment read in one command buffer) |
+| Compute | `test_compute.cpp` (a dispatch fills a storage buffer; a barrier carries a compute write into a fragment read in one command buffer; a target finished for compute is drawn, read and drawn again round after round in one command buffer; `transitionImage` told the stages orders compute writes against compute samples of one image) |
 | Diagnostics | `test_diagnostics.cpp` (per-instance log handlers, the missing-layer warning, the validation harness), `test_fallback_warnings.cpp` (one warning per fallback: wireframe, line width, sample shading, anisotropy, mipmapped depth, clamped sample count) |
 
 ctest reports a Catch2 SKIP as passed. Run the binary directly to see which assertions ran.
@@ -112,7 +112,8 @@ headless tests cannot reach. `testbed <name>` runs one (default `ripple-mesh`), 
 prints them, and `--device gpu|cpu` ranks the shared device with
 `DevicePreferences::Default()` or `Cpu()` (`cpu` fails unless the CPU device presents to
 every window). `TESTBED_FRAME_CAP=<n>` runs n frames and exits cleanly, for scripted smoke
-runs. Every example runs on the CPU device.
+runs. An error from a frame ends the run with exit code 1, so a smoke run cannot pass over
+a failed frame. Every example runs on the CPU device.
 
 The framework, in `testbed/src/`:
 
@@ -120,7 +121,8 @@ The framework, in `testbed/src/`:
   (how many windows, and the swapchain's `depth` and `samples`), `onInit(device, views)`,
   `onUpdate(device, time)` (main thread, per frame), `onRenderView(viewIndex, time)` (record
   and present one window, possibly on a worker thread, so Vulkan only and no GLFW) and
-  `onShutdown()`.
+  `onShutdown()`. `onInit` returns false on failure; `onUpdate` and `onRenderView` return
+  an `acm::Error`, which the `App` prints before it stops.
 - **`RenderContext`** ([RenderContext.h](../testbed/src/RenderContext.h)), one window's
   plumbing: its `SwapChain` and `Renderer`, exposed as `renderer()`, `swapChain()`,
   `renderTarget()` and `extent()`.
@@ -130,7 +132,8 @@ The framework, in `testbed/src/`:
   view; fork-join across `RenderWorker`s for several windows, inline for one) and teardown
   with the device before the surfaces.
 - **`RenderWorker`** ([RenderWorker.h](../testbed/src/RenderWorker.h)), one render thread per
-  window for multi-window examples (`kick(time)`, `wait()`).
+  window for multi-window examples (`kick(time)`, and `wait()`, which returns the frame's
+  `onRenderView` error).
 - **`ExampleRegistry`** ([ExampleRegistry.cpp](../testbed/src/ExampleRegistry.cpp)), the name
   to factory table; register new examples there. Shared helpers: `TbUtils.h`
   (`loadShader`), `TbMath.h` (perspective, lookAt, translate, rotate), `TbGeometry.h` (a

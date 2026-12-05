@@ -46,8 +46,8 @@ bool WireframeExample::onInit(acm::Device& device, const std::vector<RenderConte
 	m_uniform = device.createBuffer(sizeof(CubeUniform), acm::BufferUsage::Uniform);
 	if (!m_vertexBuffer.valid() || !m_indexBuffer.valid() || !m_uniform.valid())
 		return false;
-	m_vertexBuffer.write(verts.data(), vertexBytes);
-	m_indexBuffer.write(indices.data(), indices.size() * sizeof(uint32_t));
+	if (m_vertexBuffer.write(verts.data(), vertexBytes) || m_indexBuffer.write(indices.data(), indices.size() * sizeof(uint32_t)))
+		return false;
 	m_indexCount = uint32_t(indices.size());
 
 	m_layout = device.createDescriptorSetLayout({
@@ -58,7 +58,8 @@ bool WireframeExample::onInit(acm::Device& device, const std::vector<RenderConte
 	m_descriptor = device.createDescriptorSet(m_layout);
 	if (!m_descriptor.valid())
 		return false;
-	m_descriptor.setBuffer(0, m_uniform);
+	if (m_descriptor.setBuffer(0, m_uniform))
+		return false;
 
 	acm::PipelineShaders shaders;
 	shaders.vertex = tb::loadShader(device, "cube_instanced.vert.spv");
@@ -75,7 +76,7 @@ bool WireframeExample::onInit(acm::Device& device, const std::vector<RenderConte
 	return m_pipeline.valid();
 }
 
-void WireframeExample::onUpdate(acm::Device& device, float time)
+acm::Error WireframeExample::onUpdate(acm::Device& device, float time)
 {
 	device.waitIdle(); // single uniform rewritten each frame — idle before clobbering it
 
@@ -91,13 +92,13 @@ void WireframeExample::onUpdate(acm::Device& device, float time)
 	u.color[1] = 1.0f;
 	u.color[2] = 0.9f;
 	u.color[3] = 1.0f;
-	m_uniform.write(&u, sizeof(u));
+	return m_uniform.write(&u, sizeof(u));
 }
 
-void WireframeExample::onRenderView(uint32_t viewIndex, float)
+acm::Error WireframeExample::onRenderView(uint32_t viewIndex, float)
 {
-	m_views[viewIndex]->renderer().render([&](acm::CommandBuffer& cmd, uint32_t)
-										  {
+	return m_views[viewIndex]->renderer().render([&](acm::CommandBuffer& cmd, uint32_t)
+												 {
 											  cmd.bindPipeline(m_pipeline);
 											  cmd.bindDescriptorSet(m_pipeline, m_descriptor);
 											  cmd.bindVertexBuffer(m_vertexBuffer);

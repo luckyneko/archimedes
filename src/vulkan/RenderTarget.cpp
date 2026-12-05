@@ -60,11 +60,16 @@ namespace acm::vulkan
 			m_error = acm::Error("failed to create render target transient attachments");
 	}
 
-	RenderTarget::RenderTarget(Device& owner, const acm::Texture& texture, acm::RenderTargetFinish finish, bool depth, acm::SampleCount samples)
+	RenderTarget::RenderTarget(Device& owner, const acm::Texture& texture, const acm::RenderTargetConfig& config)
 	{
 		if (!texture.valid() || !texture.backend() || &texture.backend()->owner() != &owner)
 		{
 			m_error = acm::Error("failed to create render target from invalid texture");
+			return;
+		}
+		if (config.finish == acm::RenderTargetFinish::Sampled && uint32_t(config.sampledBy) == 0)
+		{
+			m_error = acm::Error("failed to create render target with a Sampled finish read by no shader stage (sampledBy)");
 			return;
 		}
 		m_owner = &owner;
@@ -83,16 +88,16 @@ namespace acm::vulkan
 		m_colorView = colorView;
 		m_colorFormat = toVk(format);
 		m_extent = extent;
-		m_depth = depth;
-		m_depthFormat = depth ? toVk(acm::Format::D32_Sfloat) : VK_FORMAT_UNDEFINED;
-		m_samples = owner.sampleCount(samples);
-		if (uint32_t(m_samples) < sampleCountValue(samples))
-			owner.warn("render target: ", sampleCountValue(samples), "x MSAA is not supported by this device; using ", uint32_t(m_samples), "x");
-		if (finish == acm::RenderTargetFinish::Sampled)
+		m_depth = config.depth;
+		m_depthFormat = config.depth ? toVk(acm::Format::D32_Sfloat) : VK_FORMAT_UNDEFINED;
+		m_samples = owner.sampleCount(config.samples);
+		if (uint32_t(m_samples) < sampleCountValue(config.samples))
+			owner.warn("render target: ", sampleCountValue(config.samples), "x MSAA is not supported by this device; using ", uint32_t(m_samples), "x");
+		if (config.finish == acm::RenderTargetFinish::Sampled)
 		{
 			m_finalColorLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
 			m_finalColorAccess = VK_ACCESS_2_SHADER_READ_BIT;
-			m_finalColorStage = VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT;
+			m_finalColorStage = toVkPipelineStage(config.sampledBy);
 		}
 		else
 		{
@@ -377,10 +382,13 @@ namespace acm::vulkan
 	{
 		// Every attachment is cleared, so each barrier discards its contents (from UNDEFINED)
 		// but still waits for the image's previous use: the attachment writes of its last
-		// pass, and for the target image also its finish state. That is a later pass's read
-		// for a texture, and for a swapchain image (finish stage NONE) the acquire semaphore,
-		// which the frame submission waits at COLOR_ATTACHMENT_OUTPUT. With MSAA the target
-		// image is the resolve attachment, also written at COLOR_ATTACHMENT_OUTPUT.
+		// pass, and for the target image also its finish state. That is the finish's reader
+		// for a texture (the sampledBy shader stages after Sampled, a copy after CopySrc), so
+		// a compute dispatch that read it is done before the clear; and for a swapchain image
+		// (finish stage NONE) the acquire semaphore, which the frame submission waits at
+		// COLOR_ATTACHMENT_OUTPUT. With MSAA the target image is the resolve attachment, also
+		// written at COLOR_ATTACHMENT_OUTPUT. A use of the texture after a transition by hand
+		// is not waited for, so a caller finishes the target for the stage that reads it.
 		constexpr VkPipelineStageFlags2 colorStage = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT;
 		constexpr VkAccessFlags2 colorAccess = VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT;
 		constexpr VkPipelineStageFlags2 depthStage = VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT;

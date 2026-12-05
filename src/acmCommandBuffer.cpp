@@ -209,7 +209,14 @@ namespace acm
 	Error CommandBuffer::transitionImage(const Texture& texture, ImageLayout from, ImageLayout to)
 	{
 		if (auto* resource = m_resource.access())
-			return resource->transitionImage(texture.backend(), from, to);
+			return resource->transitionImage(texture.backend(), from, to, nullptr);
+		return invalid("transitionImage");
+	}
+
+	Error CommandBuffer::transitionImage(const Texture& texture, ImageLayout from, ImageLayout to, ShaderStage stages)
+	{
+		if (auto* resource = m_resource.access())
+			return resource->transitionImage(texture.backend(), from, to, &stages);
 		return invalid("transitionImage");
 	}
 

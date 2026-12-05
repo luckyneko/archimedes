@@ -52,8 +52,8 @@ TEST_CASE("a uniform buffer drives shader output", "[acm][gpu]")
 	acm::Buffer colorBuf = device.createBuffer(sizeof(green), acm::BufferUsage::Uniform);
 	REQUIRE(transformBuf.valid());
 	REQUIRE(colorBuf.valid());
-	transformBuf.write(identity, sizeof(identity));
-	colorBuf.write(green, sizeof(green));
+	REQUIRE_FALSE(transformBuf.write(identity, sizeof(identity)));
+	REQUIRE_FALSE(colorBuf.write(green, sizeof(green)));
 
 	acm::DescriptorSetLayout layout = device.createDescriptorSetLayout({
 		{0, acm::DescriptorType::UniformBuffer, acm::ShaderStage::Vertex},
@@ -62,8 +62,8 @@ TEST_CASE("a uniform buffer drives shader output", "[acm][gpu]")
 	REQUIRE(layout.valid());
 	acm::DescriptorSet descriptors = device.createDescriptorSet(layout);
 	REQUIRE(descriptors.valid());
-	descriptors.setBuffer(0, transformBuf);
-	descriptors.setBuffer(1, colorBuf);
+	REQUIRE_FALSE(descriptors.setBuffer(0, transformBuf));
+	REQUIRE_FALSE(descriptors.setBuffer(1, colorBuf));
 
 	acm::PipelineShaders shaders;
 	shaders.vertex = device.createShader(acmtest::uniformTransformVertSpirv());
@@ -80,7 +80,7 @@ TEST_CASE("a uniform buffer drives shader output", "[acm][gpu]")
 	acm::CommandBuffer cmd = pool.allocate();
 	REQUIRE(cmd.valid());
 
-	cmd.begin();
+	REQUIRE_FALSE(cmd.begin());
 	cmd.beginRendering(target);
 	cmd.setViewportAndScissor(extent);
 	cmd.bindPipeline(pipeline);
@@ -88,7 +88,7 @@ TEST_CASE("a uniform buffer drives shader output", "[acm][gpu]")
 	cmd.draw(3);
 	cmd.endRendering();
 	cmd.copyTextureToBuffer(texture, readback);
-	cmd.end();
+	REQUIRE_FALSE(cmd.end());
 
 	REQUIRE_FALSE(device.submitSync(cmd));
 

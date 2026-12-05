@@ -59,7 +59,7 @@ TEST_CASE("sampling a rendered texture reproduces its color", "[acm][gpu]")
 	REQUIRE(layout.valid());
 	acm::DescriptorSet descriptors = device.createDescriptorSet(layout);
 	REQUIRE(descriptors.valid());
-	descriptors.setTexture(0, texA, sampler);
+	REQUIRE_FALSE(descriptors.setTexture(0, texA, sampler));
 
 	acm::PipelineShaders shadersB;
 	shadersB.vertex = device.createShader(acmtest::fullscreenVertSpirv());
@@ -76,7 +76,7 @@ TEST_CASE("sampling a rendered texture reproduces its color", "[acm][gpu]")
 	acm::CommandBuffer cmd = pool.allocate();
 	REQUIRE(cmd.valid());
 
-	cmd.begin();
+	REQUIRE_FALSE(cmd.begin());
 
 	cmd.beginRendering(targetA);
 	cmd.setViewportAndScissor(extent);
@@ -92,7 +92,7 @@ TEST_CASE("sampling a rendered texture reproduces its color", "[acm][gpu]")
 	cmd.endRendering();
 
 	cmd.copyTextureToBuffer(texB, readback);
-	cmd.end();
+	REQUIRE_FALSE(cmd.end());
 
 	REQUIRE_FALSE(device.submitSync(cmd));
 

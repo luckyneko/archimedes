@@ -11,6 +11,7 @@
 
 #include <archimedes/archimedes.h>
 
+#include <array>
 #include <catch2/catch_all.hpp>
 #include <cstdint>
 #include <string>
@@ -66,7 +67,7 @@ namespace
 		REQUIRE_FALSE(s.uniform.write(red, sizeof(red)));
 		s.set = device.createDescriptorSet(s.layout);
 		REQUIRE(s.set.valid());
-		s.set.setBuffer(0, s.uniform);
+		REQUIRE_FALSE(s.set.setBuffer(0, s.uniform));
 
 		s.readback = device.createBuffer(size_t(kSize) * kSize * 4, acm::BufferUsage::TransferDst);
 		REQUIRE(s.readback.valid());
@@ -76,7 +77,7 @@ namespace
 		s.computeLayout = device.createDescriptorSetLayout({{0, acm::DescriptorType::StorageBuffer, acm::ShaderStage::Compute}});
 		s.computeSet = device.createDescriptorSet(s.computeLayout);
 		REQUIRE(s.computeSet.valid());
-		s.computeSet.setBuffer(0, s.storage);
+		REQUIRE_FALSE(s.computeSet.setBuffer(0, s.storage));
 		s.compute = device.createComputePipeline(device.createShader(acmtest::computeFillSpirv()), s.computeLayout);
 		REQUIRE(s.compute.valid());
 
@@ -129,7 +130,7 @@ namespace
 		CHECK_THAT(cmd.error().message(), Catch::Matchers::ContainsSubstring(expected));
 		if (inScope)
 			cmd.endRendering();
-		cmd.end();
+		REQUIRE_FALSE(cmd.end());
 		REQUIRE_FALSE(cmd.begin());
 		REQUIRE_FALSE(cmd.error());
 		REQUIRE_FALSE(cmd.end());
@@ -201,6 +202,8 @@ TEST_CASE("recording calls reject invalid arguments with a sticky error", "[acm]
 						{ c.transitionImage(acm::Texture{}, acm::ImageLayout::Undefined, acm::ImageLayout::General); });
 		requireRejected(s, cmd, false, "Undefined", [&](acm::CommandBuffer& c)
 						{ c.transitionImage(s.color, acm::ImageLayout::General, acm::ImageLayout::Undefined); });
+		requireRejected(s, cmd, false, "stages", [&](acm::CommandBuffer& c)
+						{ c.transitionImage(s.color, acm::ImageLayout::Undefined, acm::ImageLayout::General, acm::ShaderStage(0)); });
 	}
 
 	SECTION("buffer usage")
@@ -245,6 +248,28 @@ TEST_CASE("recording calls reject invalid arguments with a sticky error", "[acm]
 						{ c.bindComputeDescriptorSet(s.compute, acm::DescriptorSet{}); });
 		requireRejected(s, cmd, false, "compute pipeline", [&](acm::CommandBuffer& c)
 						{ c.dispatch(1); });
+
+		// The workgroup count the device's limits report is the one a dispatch is held to: one
+		// more along an axis is refused, naming that limit, and the limit itself records.
+		const std::array<uint32_t, 3>& most = device.deviceInfo().limits.maxComputeWorkGroupCount;
+		const std::string limit = "maxComputeWorkGroupCount (" + std::to_string(most[0]) + ", " + std::to_string(most[1]) + ", " + std::to_string(most[2]) + ")";
+		for (size_t axis = 0; axis < 3; ++axis)
+		{
+			if (most[axis] == UINT32_MAX)
+				continue;
+			std::array<uint32_t, 3> groups{1, 1, 1};
+			groups[axis] = most[axis] + 1;
+			requireRejected(s, cmd, false, limit, [&](acm::CommandBuffer& c)
+							{
+								REQUIRE_FALSE(c.bindComputePipeline(s.compute));
+								REQUIRE_FALSE(c.bindComputeDescriptorSet(s.compute, s.computeSet));
+								CHECK(c.dispatch(groups[0], groups[1], groups[2])); });
+		}
+		REQUIRE_FALSE(cmd.begin());
+		REQUIRE_FALSE(cmd.bindComputePipeline(s.compute));
+		REQUIRE_FALSE(cmd.bindComputeDescriptorSet(s.compute, s.computeSet));
+		REQUIRE_FALSE(cmd.dispatch(most[0], 1, 1));
+		REQUIRE_FALSE(cmd.end());
 	}
 
 	SECTION("compute descriptor layout")

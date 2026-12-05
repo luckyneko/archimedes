@@ -95,7 +95,7 @@ TEST_CASE("pipeline cull mode / front face take effect", "[acm][gpu]")
 	acm::CommandPool pool = device.createCommandPool();
 	acm::CommandBuffer cmd = pool.allocate();
 	REQUIRE(cmd.valid());
-	cmd.begin();
+	REQUIRE_FALSE(cmd.begin());
 
 	for (auto& v : variants)
 	{
@@ -126,7 +126,7 @@ TEST_CASE("pipeline cull mode / front face take effect", "[acm][gpu]")
 		cmd.copyTextureToBuffer(v.tex, v.readback);
 	}
 
-	cmd.end();
+	REQUIRE_FALSE(cmd.end());
 
 	REQUIRE_FALSE(device.submitSync(cmd));
 

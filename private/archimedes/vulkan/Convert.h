@@ -66,6 +66,9 @@ namespace acm::vulkan
 		VkAccessFlags2 access;
 		VkPipelineStageFlags2 stage;
 	};
+	// A shader layout (General, ShaderReadOnly) is used in `stages`; the others ignore it.
+	VkLayoutInfo toVk(acm::ImageLayout layout, acm::ShaderStage stages);
+	// With the stages acm::ImageLayout assumes: General in Compute, ShaderReadOnly in Fragment.
 	VkLayoutInfo toVk(acm::ImageLayout layout);
 
 	VkPrimitiveTopology toVk(acm::Topology topology);
