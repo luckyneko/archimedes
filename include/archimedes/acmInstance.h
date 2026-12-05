@@ -68,7 +68,7 @@ namespace acm
 		// State
 		void reset();
 		bool valid() const;
-		acm::Error error() const;
+		[[nodiscard]] acm::Error error() const;
 		// Whether the Khronos validation layer is active on this instance (requested through
 		// InstanceConfig::validation or ACM_VALIDATION, and found by the loader).
 		bool validationEnabled() const;

@@ -424,14 +424,14 @@ namespace acm::vulkan
 	// Images
 	// -----------------------------------------------------------------------------
 
-	VkLayoutInfo toVk(acm::ImageLayout layout)
+	VkLayoutInfo toVk(acm::ImageLayout layout, acm::ShaderStage stages)
 	{
 		switch (layout)
 		{
 			case acm::ImageLayout::General:
-				return {VK_IMAGE_LAYOUT_GENERAL, VK_ACCESS_2_SHADER_READ_BIT | VK_ACCESS_2_SHADER_WRITE_BIT, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT};
+				return {VK_IMAGE_LAYOUT_GENERAL, VK_ACCESS_2_SHADER_READ_BIT | VK_ACCESS_2_SHADER_WRITE_BIT, toVkPipelineStage(stages)};
 			case acm::ImageLayout::ShaderReadOnly:
-				return {VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_ACCESS_2_SHADER_READ_BIT, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT};
+				return {VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_ACCESS_2_SHADER_READ_BIT, toVkPipelineStage(stages)};
 			case acm::ImageLayout::TransferSrc:
 				return {VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_ACCESS_2_TRANSFER_READ_BIT, VK_PIPELINE_STAGE_2_TRANSFER_BIT};
 			case acm::ImageLayout::TransferDst:
@@ -441,6 +441,11 @@ namespace acm::vulkan
 		}
 		assert(false && "acm::vulkan::toVk: invalid acm::ImageLayout");
 		return {VK_IMAGE_LAYOUT_UNDEFINED, VK_ACCESS_2_NONE, VK_PIPELINE_STAGE_2_NONE};
+	}
+
+	VkLayoutInfo toVk(acm::ImageLayout layout)
+	{
+		return toVk(layout, layout == acm::ImageLayout::ShaderReadOnly ? acm::ShaderStage::Fragment : acm::ShaderStage::Compute);
 	}
 
 	// -----------------------------------------------------------------------------

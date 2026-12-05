@@ -44,6 +44,11 @@ endif()
 include(acmVulkan)
 acm_require_vulkan_headers()
 
+# acm_embed_shaders(<target> ...) compiles a target's GLSL at build time and embeds the
+# SPIR-V in it; like the getters above, a parent project calls it after add_subdirectory.
+# Including it only defines the function: the compiler is found, or built, on the first call.
+include(acmShaders)
+
 # acm_sanitize(<target>) applies ARCHIMEDES_SANITIZE to archimedes' own targets only.
 include(acmSanitize)
 # acm_warnings(<target>) turns on compiler warnings (and ARCHIMEDES_WARNINGS_AS_ERRORS)

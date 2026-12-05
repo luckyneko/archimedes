@@ -23,8 +23,8 @@ class RippleMeshExample : public Example
 public:
 	ExampleConfig config() override;
 	bool onInit(acm::Device& device, const std::vector<RenderContext*>& views) override;
-	void onUpdate(acm::Device& device, float time) override;
-	void onRenderView(uint32_t viewIndex, float time) override;
+	acm::Error onUpdate(acm::Device& device, float time) override;
+	acm::Error onRenderView(uint32_t viewIndex, float time) override;
 	void onShutdown() override;
 
 private:

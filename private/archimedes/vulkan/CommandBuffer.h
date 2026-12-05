@@ -83,7 +83,8 @@ namespace acm::vulkan
 
 		// Synchronization
 		acm::Error bufferBarrier(const acm::vulkan::Buffer* buffer, acm::ShaderStage srcStage, acm::ShaderStage dstStage);
-		acm::Error transitionImage(const acm::vulkan::Texture* texture, acm::ImageLayout from, acm::ImageLayout to);
+		// `stages` is null for the layouts' assumed stages (acm::ImageLayout).
+		acm::Error transitionImage(const acm::vulkan::Texture* texture, acm::ImageLayout from, acm::ImageLayout to, const acm::ShaderStage* stages);
 
 	private:
 		// Internals

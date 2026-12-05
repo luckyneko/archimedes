@@ -12,6 +12,7 @@
 #include <archimedes/archimedes.h>
 
 #include <catch2/catch_all.hpp>
+#include <cstddef>
 #include <cstdint>
 #include <utility>
 #include <vector>
@@ -34,7 +35,7 @@ TEST_CASE("a compute shader fills a storage buffer", "[acm][gpu]")
 	acm::Buffer storage = device.createBuffer(kCount * sizeof(uint32_t), acm::BufferUsage::Storage);
 	REQUIRE(storage.valid());
 	std::vector<uint32_t> zeros(kCount, 0);
-	storage.write(zeros.data(), zeros.size() * sizeof(uint32_t));
+	REQUIRE_FALSE(storage.write(zeros.data(), zeros.size() * sizeof(uint32_t)));
 
 	acm::DescriptorSetLayout layout = device.createDescriptorSetLayout({
 		{0, acm::DescriptorType::StorageBuffer, acm::ShaderStage::Compute},
@@ -42,7 +43,7 @@ TEST_CASE("a compute shader fills a storage buffer", "[acm][gpu]")
 	REQUIRE(layout.valid());
 	acm::DescriptorSet descriptors = device.createDescriptorSet(layout);
 	REQUIRE(descriptors.valid());
-	descriptors.setBuffer(0, storage);
+	REQUIRE_FALSE(descriptors.setBuffer(0, storage));
 
 	acm::Shader compute = device.createShader(acmtest::computeFillSpirv());
 	REQUIRE(compute.valid());
@@ -57,11 +58,11 @@ TEST_CASE("a compute shader fills a storage buffer", "[acm][gpu]")
 	REQUIRE_FALSE(retained.valid());
 
 	// Dispatch 4 groups; submitSync records + submits + waits the queue idle.
-	device.submitSync([&](acm::CommandBuffer& cmd)
-					  {
+	REQUIRE_FALSE(device.submitSync([&](acm::CommandBuffer& cmd)
+									{
 						  cmd.bindComputePipeline(pipeline);
 						  cmd.bindComputeDescriptorSet(pipeline, descriptors);
-						  cmd.dispatch(kCount / 64, 1, 1); });
+						  cmd.dispatch(kCount / 64, 1, 1); }));
 
 	// The shader wrote values[i] = i*2 + 1; the CPU reads them back.
 	const auto* values = static_cast<const uint32_t*>(storage.map());
@@ -90,7 +91,7 @@ TEST_CASE("a barrier feeds compute output into a graphics read in one command bu
 	acm::Buffer storage = device.createBuffer(sizeof(float) * 4, acm::BufferUsage::Storage);
 	REQUIRE(storage.valid());
 	const float red[4] = {1.0f, 0.0f, 0.0f, 1.0f};
-	storage.write(red, sizeof(red));
+	REQUIRE_FALSE(storage.write(red, sizeof(red)));
 
 	// Binding 0 is visible to both the compute writer and the fragment reader.
 	acm::DescriptorSetLayout layout = device.createDescriptorSetLayout({
@@ -98,7 +99,7 @@ TEST_CASE("a barrier feeds compute output into a graphics read in one command bu
 	});
 	REQUIRE(layout.valid());
 	acm::DescriptorSet descriptors = device.createDescriptorSet(layout);
-	descriptors.setBuffer(0, storage);
+	REQUIRE_FALSE(descriptors.setBuffer(0, storage));
 
 	acm::ComputePipeline compute = device.createComputePipeline(device.createShader(acmtest::computeColorSpirv()), layout);
 	REQUIRE(compute.valid());
@@ -119,7 +120,7 @@ TEST_CASE("a barrier feeds compute output into a graphics read in one command bu
 	// fragment stage, then the draw reads it — all without a queue round-trip between.
 	acm::CommandPool pool = device.createCommandPool();
 	acm::CommandBuffer cmd = pool.allocate();
-	cmd.begin();
+	REQUIRE_FALSE(cmd.begin());
 	cmd.bindComputePipeline(compute);
 	cmd.bindComputeDescriptorSet(compute, descriptors);
 	cmd.dispatch(1);
@@ -131,7 +132,7 @@ TEST_CASE("a barrier feeds compute output into a graphics read in one command bu
 	cmd.draw(3);
 	cmd.endRendering();
 	cmd.copyTextureToBuffer(color, readback);
-	cmd.end();
+	REQUIRE_FALSE(cmd.end());
 
 	REQUIRE_FALSE(device.submitSync(cmd));
 
@@ -144,4 +145,233 @@ TEST_CASE("a barrier feeds compute output into a graphics read in one command bu
 	REQUIRE(g > 200);
 	REQUIRE(r < 60);
 	REQUIRE(b < 60);
+}
+
+// A compute read ordered against what wrote its image, round after round in one command
+// buffer: each round writes the image in its own color and copies every texel into its own
+// buffer. A texel of an earlier round's color is a read that ran ahead of its round's write;
+// one of a later round's color is a write that ran ahead of the previous round's read.
+
+// Round `round`'s color, unlike any other round's.
+static void roundColor(uint32_t round, float (&color)[4])
+{
+	color[0] = float(round + 1) / 255.0f;
+	color[1] = float(255 - round) / 255.0f;
+	color[2] = 0.0f;
+	color[3] = 1.0f;
+}
+
+// A color as packUnorm4x8 packs it: red in the low byte.
+static uint32_t packedColor(const float (&color)[4])
+{
+	uint32_t packed = 0;
+	for (int c = 3; c >= 0; --c)
+		packed = (packed << 8) | uint32_t(color[c] * 255.0f + 0.5f);
+	return packed;
+}
+
+// Checks that every texel a round read back is the round's color, and names the first that is not.
+static void checkRound(acm::Buffer& texels, size_t texelCount, uint32_t round)
+{
+	float color[4];
+	roundColor(round, color);
+	const uint32_t expected = packedColor(color);
+	const auto* words = static_cast<const uint32_t*>(texels.map());
+	REQUIRE(words != nullptr);
+	size_t wrong = 0;
+	size_t first = 0;
+	for (size_t t = 0; t < texelCount; ++t)
+	{
+		if (words[t] != expected && wrong++ == 0)
+			first = t;
+	}
+	const uint32_t firstValue = words[first];
+	texels.unmap();
+	INFO("round " << round << ": " << wrong << " of " << texelCount << " texels wrong; texel " << first << " is 0x" << std::hex << firstValue << ", not 0x" << expected);
+	CHECK(wrong == 0);
+}
+
+// Integration: a render target drawn, read by a compute shader, and drawn again, in one
+// command buffer submitted once. A Sampled finish read by Compute barriers the drawing
+// straight into the compute stage, and the target's next pass waits for that read before it
+// clears. Each round draws many full-screen instances, so the drawing lasts long enough for a
+// missing dependency to show. Recorded instead with a CopySrc finish, a transition to General
+// and imageLoad, both failures showed on MoltenVK 1.4.1: the next pass waited only for a copy
+// (archimedes' gap, since fixed), and the read was ordered after the drawing only through the
+// idle transfer stage, a chain MoltenVK does not honour. SwiftShader drains its work at every
+// barrier, so it shows neither.
+TEST_CASE("a target finished for compute is read and drawn again in one command buffer", "[acm][gpu]")
+{
+	acm::Instance instance = acmtest::createInstance();
+	acmtest::requireInstance(instance);
+	uint32_t queueIndex = 0;
+	const acm::DeviceInfo* gpu = acmtest::selectGraphicsDevice(instance, queueIndex);
+	acm::Device device = instance.createDevice(*gpu, queueIndex);
+	REQUIRE(device.valid());
+
+	constexpr uint32_t kSize = 1024;
+	constexpr uint32_t kInstances = 32;
+	const acm::Extent2D extent{kSize, kSize};
+	const size_t texelCount = size_t(kSize) * kSize;
+
+	acm::Texture texture = device.createTexture(acm::Format::R8G8B8A8_Unorm, extent);
+	REQUIRE(texture.valid());
+	acm::RenderTargetConfig targetConfig;
+	targetConfig.sampledBy = acm::ShaderStage::Compute;
+	acm::RenderTarget target = device.createRenderTarget(texture, targetConfig);
+	REQUIRE(target.valid());
+
+	// A Sampled finish read by no stage has no barrier to make.
+	targetConfig.sampledBy = acm::ShaderStage(0);
+	const acm::RenderTarget unread = device.createRenderTarget(texture, targetConfig);
+	REQUIRE_FALSE(unread.valid());
+	CHECK_THAT(unread.error().message(), Catch::Matchers::ContainsSubstring("sampledBy"));
+
+	acm::DescriptorSetLayout drawLayout = device.createDescriptorSetLayout({
+		{0, acm::DescriptorType::UniformBuffer, acm::ShaderStage::Fragment},
+	});
+	acm::DescriptorSetLayout readLayout = device.createDescriptorSetLayout({
+		{0, acm::DescriptorType::SampledImage, acm::ShaderStage::Compute},
+		{1, acm::DescriptorType::StorageBuffer, acm::ShaderStage::Compute},
+	});
+	REQUIRE(drawLayout.valid());
+	REQUIRE(readLayout.valid());
+	acm::PipelineConfig drawConfig;
+	drawConfig.descriptorLayout = drawLayout;
+	acm::Pipeline drawPipeline = device.createPipeline(acm::PipelineShaders{device.createShader(acmtest::fullscreenVertSpirv()),
+																			device.createShader(acmtest::colorUniformFragSpirv())},
+													   target, drawConfig);
+	acm::ComputePipeline readPipeline = device.createComputePipeline(device.createShader(acmtest::computeSampledImageToBufferSpirv()), readLayout);
+	REQUIRE(drawPipeline.valid());
+	REQUIRE(readPipeline.valid());
+
+	const auto run = [&](uint32_t rounds)
+	{
+		std::vector<acm::Buffer> colors, texels;
+		std::vector<acm::DescriptorSet> drawSets, readSets;
+		for (uint32_t round = 0; round < rounds; ++round)
+		{
+			float color[4];
+			roundColor(round, color);
+			colors.push_back(device.createBuffer(sizeof(color), acm::BufferUsage::Uniform));
+			texels.push_back(device.createBuffer(texelCount * 4, acm::BufferUsage::Storage));
+			drawSets.push_back(device.createDescriptorSet(drawLayout));
+			readSets.push_back(device.createDescriptorSet(readLayout));
+			REQUIRE_FALSE(colors.back().write(color, sizeof(color)));
+			REQUIRE_FALSE(drawSets.back().setBuffer(0, colors.back()));
+			REQUIRE_FALSE(readSets.back().setSampledImage(0, texture));
+			REQUIRE_FALSE(readSets.back().setBuffer(1, texels.back()));
+		}
+
+		acm::CommandPool pool = device.createCommandPool();
+		acm::CommandBuffer cmd = pool.allocate();
+		REQUIRE(cmd.valid());
+		REQUIRE_FALSE(cmd.begin());
+		for (uint32_t round = 0; round < rounds; ++round)
+		{
+			cmd.beginRendering(target);
+			cmd.setViewportAndScissor(extent);
+			cmd.bindPipeline(drawPipeline);
+			cmd.bindDescriptorSet(drawPipeline, drawSets[round]);
+			cmd.draw(3, kInstances);
+			cmd.endRendering();
+			cmd.bindComputePipeline(readPipeline);
+			cmd.bindComputeDescriptorSet(readPipeline, readSets[round]);
+			cmd.dispatch(kSize / 8, kSize / 8);
+		}
+		REQUIRE_FALSE(cmd.error());
+		REQUIRE_FALSE(cmd.end());
+		REQUIRE_FALSE(device.submitSync(cmd));
+
+		for (uint32_t round = 0; round < rounds; ++round)
+			checkRound(texels[round], texelCount, round);
+	};
+
+	// One pass is the drawing against its read; pass after pass adds each read against the
+	// next pass's clear.
+	SECTION("one pass")
+	{
+		run(1);
+	}
+	SECTION("pass after pass")
+	{
+		run(8);
+	}
+}
+
+// Integration: transitionImage told the stages, around an image a compute shader writes as
+// a storage image and another samples. Each round transitions it to General for the write,
+// after the previous round's read, then to ShaderReadOnly for the read. Without the stages,
+// ShaderReadOnly would be a fragment shader's, and neither barrier would reach the read.
+TEST_CASE("transitionImage orders compute writes against compute samples of one image", "[acm][gpu]")
+{
+	acm::Instance instance = acmtest::createInstance();
+	acmtest::requireInstance(instance);
+	uint32_t queueIndex = 0;
+	const acm::DeviceInfo* gpu = acmtest::selectGraphicsDevice(instance, queueIndex);
+	acm::Device device = instance.createDevice(*gpu, queueIndex);
+	REQUIRE(device.valid());
+
+	constexpr uint32_t kSize = 1024;
+	constexpr uint32_t kRounds = 8;
+	const size_t texelCount = size_t(kSize) * kSize;
+
+	// R8G8B8A8_Unorm is a mandated storage-image format; a color texture is always sampled.
+	acm::Texture image = device.createTexture(acm::Format::R8G8B8A8_Unorm, acm::Extent2D{kSize, kSize}, acm::TextureConfig{false, true});
+	REQUIRE(image.valid());
+
+	acm::DescriptorSetLayout writeLayout = device.createDescriptorSetLayout({
+		{0, acm::DescriptorType::StorageImage, acm::ShaderStage::Compute},
+		{1, acm::DescriptorType::UniformBuffer, acm::ShaderStage::Compute},
+	});
+	acm::DescriptorSetLayout readLayout = device.createDescriptorSetLayout({
+		{0, acm::DescriptorType::SampledImage, acm::ShaderStage::Compute},
+		{1, acm::DescriptorType::StorageBuffer, acm::ShaderStage::Compute},
+	});
+	REQUIRE(writeLayout.valid());
+	REQUIRE(readLayout.valid());
+	acm::ComputePipeline writePipeline = device.createComputePipeline(device.createShader(acmtest::computeStoreColorImageSpirv()), writeLayout);
+	acm::ComputePipeline readPipeline = device.createComputePipeline(device.createShader(acmtest::computeSampledImageToBufferSpirv()), readLayout);
+	REQUIRE(writePipeline.valid());
+	REQUIRE(readPipeline.valid());
+
+	std::vector<acm::Buffer> colors, texels;
+	std::vector<acm::DescriptorSet> writeSets, readSets;
+	for (uint32_t round = 0; round < kRounds; ++round)
+	{
+		float color[4];
+		roundColor(round, color);
+		colors.push_back(device.createBuffer(sizeof(color), acm::BufferUsage::Uniform));
+		texels.push_back(device.createBuffer(texelCount * 4, acm::BufferUsage::Storage));
+		writeSets.push_back(device.createDescriptorSet(writeLayout));
+		readSets.push_back(device.createDescriptorSet(readLayout));
+		REQUIRE_FALSE(colors.back().write(color, sizeof(color)));
+		REQUIRE_FALSE(writeSets.back().setStorageImage(0, image));
+		REQUIRE_FALSE(writeSets.back().setBuffer(1, colors.back()));
+		REQUIRE_FALSE(readSets.back().setSampledImage(0, image));
+		REQUIRE_FALSE(readSets.back().setBuffer(1, texels.back()));
+	}
+
+	acm::CommandPool pool = device.createCommandPool();
+	acm::CommandBuffer cmd = pool.allocate();
+	REQUIRE(cmd.valid());
+	REQUIRE_FALSE(cmd.begin());
+	for (uint32_t round = 0; round < kRounds; ++round)
+	{
+		const acm::ImageLayout previous = round == 0 ? acm::ImageLayout::Undefined : acm::ImageLayout::ShaderReadOnly;
+		cmd.transitionImage(image, previous, acm::ImageLayout::General, acm::ShaderStage::Compute);
+		cmd.bindComputePipeline(writePipeline);
+		cmd.bindComputeDescriptorSet(writePipeline, writeSets[round]);
+		cmd.dispatch(kSize / 8, kSize / 8);
+		cmd.transitionImage(image, acm::ImageLayout::General, acm::ImageLayout::ShaderReadOnly, acm::ShaderStage::Compute);
+		cmd.bindComputePipeline(readPipeline);
+		cmd.bindComputeDescriptorSet(readPipeline, readSets[round]);
+		cmd.dispatch(kSize / 8, kSize / 8);
+	}
+	REQUIRE_FALSE(cmd.error());
+	REQUIRE_FALSE(cmd.end());
+	REQUIRE_FALSE(device.submitSync(cmd));
+
+	for (uint32_t round = 0; round < kRounds; ++round)
+		checkRound(texels[round], texelCount, round);
 }

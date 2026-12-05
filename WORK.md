@@ -17,6 +17,42 @@ informational pass asks for synchronization validation through
 the setting takes effect. Prove it with a test that provokes a known hazard, triage what a
 working pass reports, then decide whether it should gate.
 
+A known hazard is ready: the write-after-read that render targets finished for compute
+fixed. A target finished `CopySrc`, transitioned to `General` and read by a compute
+dispatch, then begun again in the same command buffer, may clear the texture while the
+read still runs (`test_compute.cpp`'s comment records it; on Metal, with the read otherwise
+ordered, rounds read later rounds' drawings). MoltenVK's dropped chain
+(docs/ROUGH-EDGES.md) is valid Vulkan, so no pass reports it.
+
+**Measured 2026-12-05** on a Mac (Apple M4 Pro), with the layer built from Khronos'
+`vulkan-sdk-1.4.341.0` tag, the release `ARCHIMEDES_VULKAN_SDK` pins:
+
+- **The setting takes effect**: the layer's own status message lists synchronization
+  validation among its enables. **But it does not look at what a shader reads or writes
+  through a descriptor** unless `syncval_shader_accesses_heuristic` is on as well
+  (`VK_KHRONOS_VALIDATION_SYNCVAL_SHADER_ACCESSES_HEURISTIC=1`). That is off by default, and
+  the layer warns it can give false positives. The CI pass and
+  `ARCHIMEDES_TEST_SYNC_VALIDATION` set only `validate_sync`, so neither sees a compute or
+  fragment shader's access, which is most of what archimedes orders.
+- **With the heuristic, the hazard is caught on the CPU device**, which cannot show it by
+  running. Two sabotages of `RenderTarget.cpp` were run on `test_compute.cpp`'s case and then
+  restored:
+  - the begin barrier blind to the compute read gives `SYNC-HAZARD-WRITE-AFTER-READ`;
+  - the finish ending at the fragment stage gives that and `SYNC-HAZARD-READ-AFTER-WRITE`.
+
+  Without the heuristic neither is reported.
+- **With the heuristic, the suite reports one hazard of its own**: *Renderer runs a compute
+  pre-pass before the draw* (`test_renderer.cpp`) gives `SYNC-HAZARD-WRITE-AFTER-WRITE` on both
+  devices. Each frame's dispatch writes the same storage buffer, and its only barrier runs to
+  the vertex stage, so the next frame's dispatch is not ordered against it. It is a real
+  hazard in the case's recording, and harmless there, since every frame writes the same
+  values. Not fixed.
+- **Everything else passes** on Metal and on the CPU device: 103/103 under validation, and
+  under synchronization validation with and without the heuristic, but for that case.
+
+Left: turn the heuristic on with the setting (`test/main.cpp` and the CI step), fix or accept
+the pre-pass case, write the self-test, then decide whether the pass should gate.
+
 ### 2. Command-buffer resource retention
 
 Command buffers do not retain what they record, so a resource released before its
@@ -133,6 +169,17 @@ under real memory pressure this renderer doesn't generate. **Don't build specula
 
 ## Done (for reference)
 
+- **Render targets finished for compute, and stage-aware transitions** —
+  `RenderTargetConfig::sampledBy` names the shader stages that read a `Sampled` finish
+  (fragment by default), so a target finished for `ShaderStage::Compute` barriers its drawing
+  straight into compute and its next pass waits for that read before clearing;
+  `transitionImage(texture, from, to, stages)` gives `General` and `ShaderReadOnly` the
+  stages that use them. Found by drawing, reading in compute and drawing again in one
+  command buffer: the next pass waited only for a copy (archimedes' gap), and MoltenVK 1.4.1
+  dropped the copy-stage chain the read depended on. Proved by `test_compute.cpp`, on Metal
+  and the CPU device, with three sabotages caught. Clean under validation and synchronization
+  validation, whose pass catches two of those sabotages on the CPU device once its
+  shader-accesses heuristic is on (item 1).
 - **Review fixes (wave 1)** — handles read lock-free from one atomic word and pools sweep
   only what died; the deferred destroy queue collects in one ordered pass. An acquired
   frame always completes, a recording error presents a cleared frame and is returned, and

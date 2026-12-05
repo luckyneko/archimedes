@@ -45,7 +45,7 @@ namespace acm
 		// State
 		void reset();
 		bool valid() const;
-		acm::Error error() const;
+		[[nodiscard]] acm::Error error() const;
 		acm::backend::Texture* backend() const;
 
 		// Upload
@@ -55,7 +55,7 @@ namespace acm
 		// layout — i.e. ready to sample. Color textures only; synchronous (load-time).
 		// Returns an error, leaving the texture untouched, for a depth texture, null
 		// `pixels`, or a `size` other than width * height * bytes-per-pixel of the format.
-		acm::Error upload(const void* pixels, size_t size);
+		[[nodiscard]] acm::Error upload(const void* pixels, size_t size);
 
 		// Properties
 		acm::Format format() const;

@@ -29,7 +29,7 @@ public:
 	// compute shader (synchronously — submitSync waits the queue idle). Must run only
 	// while no render thread is reading the SSBO; the fork-join waits the device idle
 	// first, so the prior frame's reads are already done.
-	void update(float t);
+	[[nodiscard]] acm::Error update(float t);
 
 	// Release all GPU resources before the borrowed device is destroyed.
 	void shutdown();

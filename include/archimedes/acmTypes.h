@@ -105,6 +105,21 @@ namespace acm
 	// Pipeline State
 	// -----------------------------------------------------------------------------
 
+	// Which shader stage(s) a descriptor binding is visible to, a barrier orders, or a Sampled
+	// render target's readers are in. A flag set, so values combine: `ShaderStage::Vertex |
+	// ShaderStage::Fragment` for a binding both stages read. `Compute` is for what a compute
+	// pipeline reads/writes (stands alone — it isn't part of the graphics stages).
+	enum class ShaderStage : uint32_t
+	{
+		Vertex = 1u << 0,
+		Fragment = 1u << 1,
+		Compute = 1u << 2,
+	};
+	constexpr ShaderStage operator|(ShaderStage a, ShaderStage b)
+	{
+		return ShaderStage(uint32_t(a) | uint32_t(b));
+	}
+
 	// Fixed-function pipeline state knobs (see acm::PipelineConfig). Defaults preserve
 	// the original smoke-test behavior: triangle list, no culling, clockwise front
 	// face, opaque (no blend).
@@ -169,8 +184,10 @@ namespace acm
 
 	// What an offscreen RenderTarget leaves its texture ready for once the render
 	// rendering ends — drives the color attachment's final layout, so no manual barrier
-	// is needed. Sampled => SHADER_READ_ONLY (read it in a later draw); CopySrc =>
-	// TRANSFER_SRC (copy it to a buffer / another image).
+	// is needed. Sampled => SHADER_READ_ONLY (read it in the shader stages
+	// RenderTargetConfig::sampledBy names: a later draw, or a compute dispatch); CopySrc =>
+	// TRANSFER_SRC (copy it to a buffer / another image). The target's next beginRendering
+	// waits for those readers before it clears the texture.
 	enum class RenderTargetFinish
 	{
 		Sampled,
@@ -182,6 +199,9 @@ namespace acm
 		RenderTargetFinish finish{RenderTargetFinish::Sampled};
 		bool depth{false};
 		SampleCount samples{SampleCount::One};
+		// The shader stages that read a Sampled finish, as a sampled image or through a
+		// sampler; must not be empty. CopySrc's reader is a copy, so it ignores this.
+		ShaderStage sampledBy{ShaderStage::Fragment};
 	};
 
 	struct SwapChainConfig
@@ -264,7 +284,9 @@ namespace acm
 
 	// A texture layout for CommandBuffer::transitionImage. Covers the cases the renderer
 	// transitions by hand — chiefly around a compute storage-image write (Undefined →
-	// General to write, General → TransferSrc / ShaderReadOnly to copy out / sample).
+	// General to write, General → TransferSrc / ShaderReadOnly to copy out / sample). The
+	// shader layouts are used in the stages transitionImage is given: without them, General
+	// in Compute and ShaderReadOnly in Fragment.
 	enum class ImageLayout
 	{
 		Undefined,
@@ -273,21 +295,6 @@ namespace acm
 		TransferSrc,	// copy source (e.g. copyTextureToBuffer)
 		TransferDst,	// copy destination
 	};
-
-	// Which shader stage(s) a descriptor binding is visible to. A flag set, so values
-	// combine: `ShaderStage::Vertex | ShaderStage::Fragment` for a binding both stages
-	// read. `Compute` is for bindings a compute pipeline reads/writes (stands alone — it
-	// isn't part of the graphics stages).
-	enum class ShaderStage : uint32_t
-	{
-		Vertex = 1u << 0,
-		Fragment = 1u << 1,
-		Compute = 1u << 2,
-	};
-	constexpr ShaderStage operator|(ShaderStage a, ShaderStage b)
-	{
-		return ShaderStage(uint32_t(a) | uint32_t(b));
-	}
 
 	// One entry in a DescriptorSetLayout: the `binding` index a shader references
 	// (set 0), the resource `type` bound there, the `stage`(s) that read it, and

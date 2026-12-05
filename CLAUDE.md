@@ -12,11 +12,12 @@ Early-stage, verified end to end on MoltenVK (Apple Silicon), a Windows hardware
 and the **CPU device**: SwiftShader, staged beside every runnable target so rendering and
 compute run without a GPU driver or on the CPU by choice
 ([ADR-0001](docs/adr/0001-cpu-device-via-staged-swiftshader.md)). It has a swapchain frame
-loop that survives resizes and runs on several threads, offscreen render-to-texture,
-textures (upload, mipmaps, storage), buffers, descriptor sets (uniform, dynamic uniform,
-storage, sampled images, arrays), depth, MSAA, configurable pipeline state, compute, a
-pooling memory allocator, error-returning recording and descriptor calls, and per-instance
-log handlers with Vulkan validation in the tests and CI.
+loop that survives resizes and runs on several threads, offscreen render-to-texture
+(finished for a later draw, a compute read or a copy), textures (upload, mipmaps,
+storage), buffers, descriptor sets (uniform, dynamic uniform, storage, sampled images,
+arrays), depth, MSAA, configurable pipeline state, compute, a pooling memory allocator,
+error-returning recording and descriptor calls, and per-instance log handlers with Vulkan
+validation in the tests and CI.
 
 ## Where to read more
 
@@ -101,6 +102,12 @@ Do not break these. Each is explained in [docs/ARCHITECTURE.md](docs/ARCHITECTUR
 - Failure is reported, never thrown: a factory returns an invalid wrapper with `error()`,
   recording and descriptor calls return `acm::Error` (a rejected call does nothing), and a
   command buffer keeps the first rejection as its sticky `error()`.
+- Every public call that returns an `acm::Error` is `[[nodiscard]]`, except one whose error
+  a sticky `error()` also carries: the recording calls between `begin()` and `end()`. Their
+  first rejection is what `Renderer::render` and `Device::submitSync(record)` return, and
+  those two are marked, so a run of recording calls is checked once. The mark is on each
+  call, not on the class, which would break that. A new call follows the same rule. Discard
+  an error with `(void)` only where ignoring it is right, with a comment saying why.
 - An optional capability the device lacks degrades instead of failing (fill instead of
   wireframe, width 1, isotropic sampling, one mip level, a clamped sample count) and logs a
   warning to the owning instance's log handler (`InstanceConfig::logHandler`). There is no
@@ -123,6 +130,14 @@ Do not break these. Each is explained in [docs/ARCHITECTURE.md](docs/ARCHITECTUR
   do not route it through loader environment variables. MoltenVK stays on the loader's
   discovery through `VK_ICD_FILENAMES`.
 
+**Barriers name the stage that uses the image.** A render target's finish barriers its
+drawing into its readers' stages (`RenderTargetConfig::sampledBy`), and its next pass waits
+for those readers before it clears; `transitionImage` can be told the shader stages that
+use the image. Order work with one barrier from its producer's stage to its consumer's,
+never through a dependency chained across a stage no command between them uses: that is
+valid Vulkan, but MoltenVK 1.4.1's fence-based barriers drop it
+([docs/ROUGH-EDGES.md](docs/ROUGH-EDGES.md)).
+
 **Platform code** (`#ifdef _WIN32`, `<windows.h>`, `dlfcn.h`, `mach-o`) lives only in
 [src/Platform.cpp](src/Platform.cpp) (executable location, environment),
 [src/PlatformLibrary.cpp](src/PlatformLibrary.cpp) (dynamic libraries) and
@@ -134,8 +149,8 @@ when several belong together (`createTexture(format, extent, config)`,
 `createPipeline(PipelineShaders, target, config)`). A `*Config` struct carries only optional
 knobs with production-safe defaults. Do not put required inputs in a `*Config`, and do not
 add a `*Config` for a single required choice. `DeviceInfo`, `DeviceOption`, `SurfaceOption`,
-`DeviceFeatures`, `DeviceConfig` and the other `acmDeviceInfo.h` structs are plain data, not
-handles.
+`DeviceFeatures`, `DeviceLimits`, `DeviceConfig` and the other `acmDeviceInfo.h` structs are plain
+data, not handles.
 
 ## Conventions
 
@@ -160,7 +175,9 @@ handles.
   every CI lane. GCC and Clang warn where MSVC does not (a partly initialized aggregate, an
   unneeded lambda capture), so CI is what proves a change clean there.
 - **Shaders:** testbed GLSL in [testbed/shaders/](testbed/shaders/), compiled by
-  `vk_target_shaders()` for the Vulkan 1.3 target environment. Tests embed SPIR-V
+  `vk_target_shaders()` for the Vulkan 1.3 target environment. A library that carries its
+  own shaders (a parent project's) embeds them with `acm_embed_shaders()`
+  ([cmake/acmShaders.cmake](cmake/acmShaders.cmake)). Tests embed SPIR-V
   ([test/test_spirv.h](test/test_spirv.h)) and need no compiler.
 - **Tests:** add to the existing files and helpers ([test/vk_test_helpers.h](test/vk_test_helpers.h));
   create every instance with `acmtest::createInstance()`, so the harness sees what it logs;
@@ -227,7 +244,8 @@ private/archimedes/vulkan/, src/vulkan/
 src/Platform*.cpp, src/vulkan/PlatformSurface.cpp
                          the only platform-specific code
 cmake/                   acmVulkan (headers, loader, MoltenVK, SwiftShader staging),
-                         acmWarnings, acmSanitize, addGLFW, addGlslang, addcatch2, addclangformat
+                         acmShaders (acm_embed_shaders), acmWarnings, acmSanitize, addGLFW,
+                         addGlslang, addcatch2, addclangformat
 test/                    Catch2 suite; vk_test_helpers.h, test_spirv*.h, tsan.supp
 bench/                   bench-archimedes workloads, report.py, history/
 testbed/                 example framework (src/), examples (src/examples/), shaders/

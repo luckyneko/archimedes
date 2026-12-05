@@ -53,12 +53,12 @@ public:
 	virtual bool onInit(acm::Device& device, const std::vector<RenderContext*>& views) = 0;
 
 	// Per-frame work shared across windows, on the main thread (e.g. a compute dispatch,
-	// advancing animation). `time` is a fixed-step clock.
-	virtual void onUpdate(acm::Device& device, float time) = 0;
+	// advancing animation). `time` is a fixed-step clock. An error ends the run.
+	[[nodiscard]] virtual acm::Error onUpdate(acm::Device& device, float time) = 0;
 
 	// Record + present one window's frame. May run on a worker thread (multi-window), so
-	// it must touch only Vulkan, never GLFW.
-	virtual void onRenderView(uint32_t viewIndex, float time) = 0;
+	// it must touch only Vulkan, never GLFW. An error ends the run.
+	[[nodiscard]] virtual acm::Error onRenderView(uint32_t viewIndex, float time) = 0;
 
 	// Release the example's GPU resources (before the App destroys the device).
 	virtual void onShutdown() = 0;

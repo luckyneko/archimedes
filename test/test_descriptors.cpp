@@ -63,7 +63,7 @@ TEST_CASE("a fragment shader writes a storage buffer", "[acm][gpu]")
 	acm::Buffer storage = device.createBuffer(sizeof(uint32_t), acm::BufferUsage::Storage);
 	REQUIRE(storage.valid());
 	const uint32_t zero = 0;
-	storage.write(&zero, sizeof(zero));
+	REQUIRE_FALSE(storage.write(&zero, sizeof(zero)));
 
 	acm::DescriptorSetLayout layout = device.createDescriptorSetLayout({
 		{0, acm::DescriptorType::StorageBuffer, acm::ShaderStage::Fragment},
@@ -79,7 +79,7 @@ TEST_CASE("a fragment shader writes a storage buffer", "[acm][gpu]")
 	descriptors.reset();
 	REQUIRE(retainedSet.valid());
 	descriptors = std::move(retainedSet);
-	descriptors.setBuffer(0, storage);
+	REQUIRE_FALSE(descriptors.setBuffer(0, storage));
 
 	acm::Texture color = device.createTexture(acm::Format::B8G8R8A8_Unorm, extent);
 	acm::RenderTarget target = device.createRenderTarget(color, acm::RenderTargetConfig{acm::RenderTargetFinish::CopySrc});
@@ -93,14 +93,14 @@ TEST_CASE("a fragment shader writes a storage buffer", "[acm][gpu]")
 
 	acm::CommandPool pool = device.createCommandPool();
 	acm::CommandBuffer cmd = pool.allocate();
-	cmd.begin();
+	REQUIRE_FALSE(cmd.begin());
 	cmd.beginRendering(target);
 	cmd.setViewportAndScissor(extent);
 	cmd.bindPipeline(pipeline);
 	cmd.bindDescriptorSet(pipeline, descriptors);
 	cmd.draw(3);
 	cmd.endRendering();
-	cmd.end();
+	REQUIRE_FALSE(cmd.end());
 	submitAndWait(device, cmd);
 
 	// The shader wrote 42 into the storage buffer; the CPU reads it back.
@@ -124,7 +124,7 @@ TEST_CASE("one uniform binding feeds both shader stages", "[acm][gpu]")
 	// vec4: xyz = color (green), w = scale (1 — triangle covers the center).
 	const float data[4] = {0.0f, 1.0f, 0.0f, 1.0f};
 	acm::Buffer uniform = device.createBuffer(sizeof(data), acm::BufferUsage::Uniform);
-	uniform.write(data, sizeof(data));
+	REQUIRE_FALSE(uniform.write(data, sizeof(data)));
 
 	// One binding, visible to BOTH stages: the vertex shader reads .w, the fragment .xyz.
 	acm::DescriptorSetLayout layout = device.createDescriptorSetLayout({
@@ -132,7 +132,7 @@ TEST_CASE("one uniform binding feeds both shader stages", "[acm][gpu]")
 	});
 	REQUIRE(layout.valid());
 	acm::DescriptorSet descriptors = device.createDescriptorSet(layout);
-	descriptors.setBuffer(0, uniform);
+	REQUIRE_FALSE(descriptors.setBuffer(0, uniform));
 
 	acm::Texture color = device.createTexture(acm::Format::B8G8R8A8_Unorm, extent);
 	acm::RenderTarget target = device.createRenderTarget(color, acm::RenderTargetConfig{acm::RenderTargetFinish::CopySrc});
@@ -147,7 +147,7 @@ TEST_CASE("one uniform binding feeds both shader stages", "[acm][gpu]")
 	acm::Buffer readback = device.createBuffer(size_t(kSize) * kSize * 4, acm::BufferUsage::TransferDst);
 	acm::CommandPool pool = device.createCommandPool();
 	acm::CommandBuffer cmd = pool.allocate();
-	cmd.begin();
+	REQUIRE_FALSE(cmd.begin());
 	cmd.beginRendering(target);
 	cmd.setViewportAndScissor(extent);
 	cmd.bindPipeline(pipeline);
@@ -155,7 +155,7 @@ TEST_CASE("one uniform binding feeds both shader stages", "[acm][gpu]")
 	cmd.draw(3);
 	cmd.endRendering();
 	cmd.copyTextureToBuffer(color, readback);
-	cmd.end();
+	REQUIRE_FALSE(cmd.end());
 	submitAndWait(device, cmd);
 
 	// Center is green: the fragment read the color, and the vertex read the scale from
@@ -184,8 +184,8 @@ TEST_CASE("a descriptor array selects the right texture", "[acm][gpu]")
 	acm::Texture texGreen = device.createTexture(acm::Format::B8G8R8A8_Unorm, extent);
 	const auto red = solid(kSize, 0, 0, 255);
 	const auto green = solid(kSize, 0, 255, 0);
-	texRed.upload(red.data(), red.size());
-	texGreen.upload(green.data(), green.size());
+	REQUIRE_FALSE(texRed.upload(red.data(), red.size()));
+	REQUIRE_FALSE(texGreen.upload(green.data(), green.size()));
 	acm::Sampler sampler = device.createSampler();
 
 	// A 2-element sampler array; the shader samples element 1.
@@ -194,8 +194,8 @@ TEST_CASE("a descriptor array selects the right texture", "[acm][gpu]")
 	});
 	REQUIRE(layout.valid());
 	acm::DescriptorSet descriptors = device.createDescriptorSet(layout);
-	descriptors.setTexture(0, texRed, sampler, 0);	 // element 0 = red
-	descriptors.setTexture(0, texGreen, sampler, 1); // element 1 = green
+	REQUIRE_FALSE(descriptors.setTexture(0, texRed, sampler, 0));	// element 0 = red
+	REQUIRE_FALSE(descriptors.setTexture(0, texGreen, sampler, 1)); // element 1 = green
 
 	acm::Texture out = device.createTexture(acm::Format::B8G8R8A8_Unorm, extent);
 	acm::RenderTarget target = device.createRenderTarget(out, acm::RenderTargetConfig{acm::RenderTargetFinish::CopySrc});
@@ -210,7 +210,7 @@ TEST_CASE("a descriptor array selects the right texture", "[acm][gpu]")
 	acm::Buffer readback = device.createBuffer(size_t(kSize) * kSize * 4, acm::BufferUsage::TransferDst);
 	acm::CommandPool pool = device.createCommandPool();
 	acm::CommandBuffer cmd = pool.allocate();
-	cmd.begin();
+	REQUIRE_FALSE(cmd.begin());
 	cmd.beginRendering(target);
 	cmd.setViewportAndScissor(extent);
 	cmd.bindPipeline(pipeline);
@@ -218,7 +218,7 @@ TEST_CASE("a descriptor array selects the right texture", "[acm][gpu]")
 	cmd.draw(3);
 	cmd.endRendering();
 	cmd.copyTextureToBuffer(out, readback);
-	cmd.end();
+	REQUIRE_FALSE(cmd.end());
 	submitAndWait(device, cmd);
 
 	// The shader sampled array element 1 (green), not element 0 (red).
@@ -255,7 +255,7 @@ TEST_CASE("a sampled image is read without a sampler", "[acm][gpu]")
 		}
 	}
 	acm::Texture source = device.createTexture(acm::Format::B8G8R8A8_Unorm, extent);
-	source.upload(pixels.data(), pixels.size()); // leaves it SHADER_READ_ONLY
+	REQUIRE_FALSE(source.upload(pixels.data(), pixels.size())); // leaves it SHADER_READ_ONLY
 
 	acm::DescriptorSetLayout layout = device.createDescriptorSetLayout({
 		{0, acm::DescriptorType::SampledImage, acm::ShaderStage::Fragment},
@@ -263,7 +263,7 @@ TEST_CASE("a sampled image is read without a sampler", "[acm][gpu]")
 	REQUIRE(layout.valid());
 	acm::DescriptorSet descriptors = device.createDescriptorSet(layout);
 	REQUIRE(descriptors.valid());
-	descriptors.setSampledImage(0, source);
+	REQUIRE_FALSE(descriptors.setSampledImage(0, source));
 
 	// The raw handle an external renderer binds (ImGui's ImTextureID is one); a stale or empty
 	// wrapper answers null rather than a dangling handle.
@@ -283,7 +283,7 @@ TEST_CASE("a sampled image is read without a sampler", "[acm][gpu]")
 	acm::Buffer readback = device.createBuffer(size_t(kSize) * kSize * 4, acm::BufferUsage::TransferDst);
 	acm::CommandPool pool = device.createCommandPool();
 	acm::CommandBuffer cmd = pool.allocate();
-	cmd.begin();
+	REQUIRE_FALSE(cmd.begin());
 	cmd.beginRendering(target);
 	cmd.setViewportAndScissor(extent);
 	cmd.bindPipeline(pipeline);
@@ -291,7 +291,7 @@ TEST_CASE("a sampled image is read without a sampler", "[acm][gpu]")
 	cmd.draw(3);
 	cmd.endRendering();
 	cmd.copyTextureToBuffer(out, readback);
-	cmd.end();
+	REQUIRE_FALSE(cmd.end());
 	submitAndWait(device, cmd);
 
 	const auto* px = static_cast<const uint8_t*>(readback.map());
@@ -437,8 +437,8 @@ TEST_CASE("a descriptor set keeps the resources written into it alive", "[acm][g
 		const float addBlue[4] = {0.0f, 0.0f, 1.0f, 0.0f};
 		acm::Buffer tint = device.createBuffer(sizeof(addBlue), acm::BufferUsage::Uniform);
 		REQUIRE_FALSE(tint.write(addBlue, sizeof(addBlue)));
-		set.setTexture(0, texture, sampler);
-		set.setBuffer(1, tint);
+		REQUIRE_FALSE(set.setTexture(0, texture, sampler));
+		REQUIRE_FALSE(set.setBuffer(1, tint));
 	}
 
 	// A completed submission collects garbage, destroying anything nothing references;

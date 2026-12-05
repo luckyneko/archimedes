@@ -22,12 +22,21 @@ order, is in [WORK.md](../WORK.md). Remove an entry in the change that fixes it.
   resize-flag fallback for a driver that never reports out-of-date on resize.
 - **One queue.** Every renderer on a device submits through one queue and its mutex; there
   is no per-renderer queue and no async compute queue.
+- **MoltenVK 1.4.1 drops a dependency chained through an idle stage.** That release
+  implements barriers with Metal fences. A `CopySrc` finish (color output to transfer)
+  followed by `transitionImage(TransferSrc → General)` (transfer to compute) is a valid
+  chain, but with no transfer command between them a compute read ran before the drawing
+  landed: 8 rounds of draw-then-read in one command buffer read earlier rounds' drawings,
+  on up to every texel. archimedes records no such chain itself; to read a target in compute,
+  finish it `Sampled` for `ShaderStage::Compute`. SwiftShader drains its work at every
+  barrier and is unaffected. An older MoltenVK was not tried.
 
 ## Resources
 
-- **Texture formats are not checked against their usage.** `Texture` creation does not
-  check that the format supports the usage it requests with optimal tiling (for example
-  `R32G32B32_Sfloat` as a color attachment).
+- **Texture formats and extents are not checked against the device.** `Texture` creation
+  does not check that the format supports the usage it requests with optimal tiling (for
+  example `R32G32B32_Sfloat` as a color attachment), nor that the extent is within
+  `DeviceLimits::maxImageDimension2D`: a caller keeps to that limit itself.
 - **Mipmaps are generate-on-upload only.** Levels come from a linear blit-down chain (a box
   filter, not a Kaiser or sRGB-correct downsample); the texture must be created
   `mipmapped`, with no deferred generation or regeneration; a format that cannot be blitted
@@ -50,17 +59,21 @@ order, is in [WORK.md](../WORK.md). Remove an entry in the change that fixes it.
 - **Fixed-function state is partial.** `BlendMode` is a two-way preset (opaque or
   src-alpha over), not arbitrary factors, and there is no depth bias or stencil state.
 - **Device features are a curated bool set** (`fillModeNonSolid`, `wideLines`,
-  `samplerAnisotropy`, `sampleRateShading`, `fragmentStoresAndAtomics`). Extension and
-  limit-style capabilities may want an enum or request model once they become part of
-  negotiation. Shader-dependent features are not checked against the SPIR-V: a fragment
-  shader that writes storage without `fragmentStoresAndAtomics`, or a vertex shader that
-  does (there is no `vertexPipelineStoresAndAtomics`), is caught only by validation.
+  `samplerAnisotropy`, `sampleRateShading`, `fragmentStoresAndAtomics`), and **device limits a
+  curated, reported set** (`DeviceLimits`: the 2D image side, the framebuffer and viewport
+  extents, the uniform and storage buffer ranges, the compute group count). A limit cannot be
+  required at device creation, and an extension cannot be asked for; either may want an enum or
+  request model once it becomes part of negotiation. Shader-dependent features are not checked
+  against the SPIR-V: a fragment shader that writes storage without `fragmentStoresAndAtomics`,
+  or a vertex shader that does (there is no `vertexPipelineStoresAndAtomics`), is caught only
+  by validation.
 - **Depth is shallow.** The format is always `D32_Sfloat` (no stencil, no capability query
   or fallback), `DepthState` covers only test, write and compare, and the depth buffer is
   cleared and discarded (`storeOp` `DONT_CARE`), so it cannot be sampled or read back.
 - **Descriptors.** No input attachments. Storage images are color-only, used in `GENERAL`,
   with layout transitions recorded by hand (`CommandBuffer::transitionImage`; no automatic
-  tracking). Each `DescriptorSet` owns a one-set pool (no shared pool). Per-frame buffers
+  tracking). A render target's next pass waits for its finish's readers only, not for a use
+  after a transition by hand. Each `DescriptorSet` owns a one-set pool (no shared pool). Per-frame buffers
   and descriptor sets are managed by callers through the renderer's frame index; there is
   no general per-frame resource abstraction.
 

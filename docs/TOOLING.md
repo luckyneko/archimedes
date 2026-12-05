@@ -23,7 +23,7 @@ download. Both directories are git-ignored.
 | MoltenVK (macOS) | `acm_require_vulkan_runtime()` | runnable targets on macOS |
 | SwiftShader, the CPU driver | `acm_require_vulkan_runtime()` | runnable targets |
 | GLFW | [addGLFW.cmake](../cmake/addGLFW.cmake) | testbed |
-| glslang | [addGlslang.cmake](../cmake/addGlslang.cmake) | testbed shaders |
+| glslang | [addGlslang.cmake](../cmake/addGlslang.cmake) | testbed shaders, `acm_embed_shaders()` |
 | Catch2 | [addcatch2.cmake](../cmake/addcatch2.cmake) | tests, benchmarks |
 | clang-format 20 | [addclangformat.cmake](../cmake/addclangformat.cmake) | `format` / `format-check` |
 
@@ -45,10 +45,31 @@ application) links `Vulkan::Loader`.
 
 `addGlslang.cmake` prefers a system `glslc` or `glslangValidator` and otherwise builds
 glslang's standalone compiler from source (`ENABLE_OPT=OFF`, so no SPIRV-Tools). The choice
-is re-made on every configure, so it is never stale-cached. It defines
-`vk_target_shaders(<target> <sources...>)`, which compiles GLSL for `--target-env
-vulkan1.3` to `<bindir>/shaders/*.spv`. The tests do not use it: their SPIR-V is embedded
-(see [TESTING.md](TESTING.md#the-test-suite)).
+is re-made on every configure, so it is never stale-cached. It sets `ACM_GLSL_TARGET_ENV`,
+the Vulkan 1.3 target environment as the chosen compiler spells it (glslc takes
+`--target-env=vulkan1.3` as one argument, glslang `--target-env vulkan1.3` as two). It
+defines `vk_target_shaders(<target> <sources...>)`, which compiles GLSL to
+`<bindir>/shaders/*.spv` for the testbed to load at run time. The tests use neither: their
+SPIR-V is embedded by hand (see [TESTING.md](TESTING.md#the-test-suite)).
+
+[acmShaders.cmake](../cmake/acmShaders.cmake) defines `acm_embed_shaders()`, for a library
+that carries its own shaders. Like the Vulkan getters below, it is a function a parent
+project calls after `add_subdirectory`:
+
+```cmake
+acm_embed_shaders(<target> NAMESPACE <namespace> SHADERS <shader>... [INCLUDES <file>...])
+```
+
+It compiles each shader (named `<stem>.<stage>`, relative to the calling CMakeLists) at
+build time and adds a generated source to `<target>` defining, in `<namespace>`, one
+function per shader returning its SPIR-V as `Device::createShader` takes it:
+`const std::vector<char>& sceneVert()` for `scene.vert`. They are declared in
+`<target>shaders.h`, on the target's private include path. `INCLUDES` names the files the
+shaders `#include` (through `GL_GOOGLE_include_directive`), so editing one recompiles them.
+Nothing is staged beside an executable. The top-level CMakeLists includes the module, which
+only defines the function: `addGlslang.cmake` is included on the first call, so a build
+that embeds nothing (the library-only build among them) fetches no compiler. lain's renderer
+(`lain::render`) embeds its shaders this way.
 
 ## The Vulkan runtime
 
@@ -114,8 +135,9 @@ The testbed binds GLFW to the vendored loader with `glfwInitVulkanLoader(vkGetIn
 so GLFW never loads a system `libvulkan`.
 
 CI's `add_subdirectory` smoke ([.github/subproject-smoke](../.github/subproject-smoke))
-provisions and stages the runtime from a parent project's scope and runs a binary that must
-find the CPU device.
+provisions and stages the runtime and embeds a shader with `acm_embed_shaders`, all from a
+parent project's scope, and runs a binary that must find the CPU device and create that
+shader on it.
 
 ## CMake options
 
@@ -173,7 +195,8 @@ through `acm_sanitize(<target>)`. Undefined behaviour aborts, so a test that hit
 - **Linux TSan**: Clang, RelWithDebInfo, `ARCHIMEDES_SANITIZE=thread`, no testbed, the suite
   on the CPU device with `SWIFTSHADER_THREAD_COUNT=4`.
 - **add_subdirectory smoke**: builds `.github/subproject-smoke` as a parent project and runs
-  its binary on the staged CPU driver, checking the driver and its licences were staged.
+  its binary on the staged CPU driver, checking the driver and its licences were staged and
+  that the device takes the shader the parent embedded with `acm_embed_shaders`.
 
 Hardware-GPU coverage comes from local runs. What has not run yet is listed in
 [ROUGH-EDGES.md](ROUGH-EDGES.md).

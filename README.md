@@ -80,6 +80,18 @@ with `instance.graphicsOptions()` (hardware first, the CPU device last) or
 thread pool, cap the CPU driver's threads with
 `acm::useStagedVulkanRuntime(acm::RuntimeConfig{threads})`.
 
+A target that carries its own GLSL can have it compiled at build time and embedded, so no
+`.spv` file is staged beside the binary:
+
+```cmake
+acm_embed_shaders(my-app NAMESPACE myapp SHADERS shaders/scene.vert shaders/scene.frag)
+```
+
+That gives `my-app` a generated header, `my-appshaders.h`, declaring
+`const std::vector<char>& myapp::sceneVert()` and `sceneFrag()`, ready for
+`device.createShader(...)`. The compiler is a system `glslc` or `glslangValidator`, else
+glslang built from source on the first call ([docs/TOOLING.md](docs/TOOLING.md#glslang-and-shaders)).
+
 SwiftShader and MoltenVK are Apache-2.0: their licence texts are staged beside them
 (`vulkan/vk_swiftshader.LICENSE.txt`, `vulkan/vk_swiftshader.THIRD_PARTY_LICENSES.txt`,
 `vulkan/MoltenVK.LICENSE`) and listed in `ACM_SWIFTSHADER_LICENSES` / `ACM_MOLTENVK_LICENSES`
@@ -112,7 +124,8 @@ runs (Apple Silicon and Windows). A GPU test skips only for a capability its dev
   pipelines, descriptors, samplers, and command buffers.
 - Swapchain frame loop with resize/out-of-date recovery and per-frame-in-flight resource
   indices.
-- Offscreen render targets for render-to-texture and readback tests.
+- Offscreen render targets for render-to-texture, readback, and compute reads of what was
+  drawn.
 - Texture upload, mip generation, trilinear sampling, anisotropic sampling, storage
   images, descriptor arrays, and alpha blending.
 - Vertex/index buffers, uniform buffers, dynamic uniform buffers, storage buffers, depth,
@@ -125,7 +138,7 @@ runs (Apple Silicon and Windows). A GPU test skips only for a capability its dev
 - Device preferences that rank hardware devices first and the CPU device last, or the CPU
   device first on request.
 - Errors as values: factories return invalid handles with an `error()`, and recording and
-  descriptor calls return `acm::Error`.
+  descriptor calls return `acm::Error`, `[[nodiscard]]` wherever nothing else keeps it.
 - A per-instance log handler for library warnings and Vulkan debug messages, and
   `ACM_VALIDATION=1` to run any binary under the validation layer.
 - Testbed examples that drive the API against live windows and real driver behavior, on a
@@ -231,7 +244,9 @@ Every recording call returns an `acm::Error`, and a rejected call (an invalid or
 handle, a pipeline that does not match the target, a copy inside a rendering scope, ...)
 records nothing. The command buffer also keeps the first rejection as `cmd.error()`, so a
 callback can record without checking each call: `render()` returns that error after
-presenting a cleared frame, and the next frame renders normally. Keep the resources a
+presenting a cleared frame, and the next frame renders normally. That is why the recording
+calls are the one exception to `[[nodiscard]]`: every other call that returns an
+`acm::Error`, `render()` among them, warns when its result is ignored. Keep the resources a
 callback records alive until `render()` returns; command buffers do not retain them.
 
 For texture sampling, upload CPU pixels once, bind the texture and sampler through a
@@ -309,11 +324,15 @@ layer and the debug messenger on, whatever its `InstanceConfig` says;
 
 `CommandBuffer` recording calls and the `DescriptorSet::set*` writes used to ignore invalid
 input silently, and most returned `void`. They now return `acm::Error` and, when the input
-is invalid, record or write nothing; code that ignores the result still compiles.
-`Renderer::render` and `Device::submitSync(record)` return the first rejected call, and
-`submitSync` then submits nothing. `Buffer::write` returns an error for an oversized write
-instead of truncating it, and `Texture::upload` rejects a size that does not match the
-texture.
+is invalid, record or write nothing. `Renderer::render` and `Device::submitSync(record)`
+return the first rejected call, and `submitSync` then submits nothing. `Buffer::write`
+returns an error for an oversized write instead of truncating it, and `Texture::upload`
+rejects a size that does not match the texture.
+
+Every call that returns an `acm::Error`, apart from the recording calls, is now
+`[[nodiscard]]`. Code that ignores a descriptor write, an upload, a buffer write, a
+submission, a `render()` or an `error()` now warns, which fails a build with warnings as
+errors. Check the error, or discard it with `(void)` where ignoring it is right.
 
 The testbed examples in [testbed/src/examples/](testbed/src/examples/) are the best
 working references for complete setup code.

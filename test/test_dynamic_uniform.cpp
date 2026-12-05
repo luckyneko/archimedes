@@ -47,7 +47,7 @@ TEST_CASE("a dynamic uniform offset selects the right slice", "[acm][gpu]")
 
 	acm::Buffer uniform = device.createBuffer(data.size(), acm::BufferUsage::Uniform);
 	REQUIRE(uniform.valid());
-	uniform.write(data.data(), data.size());
+	REQUIRE_FALSE(uniform.write(data.data(), data.size()));
 
 	acm::DescriptorSetLayout layout = device.createDescriptorSetLayout({
 		{0, acm::DescriptorType::UniformBufferDynamic, acm::ShaderStage::Fragment},
@@ -55,7 +55,7 @@ TEST_CASE("a dynamic uniform offset selects the right slice", "[acm][gpu]")
 	REQUIRE(layout.valid());
 	acm::DescriptorSet descriptors = device.createDescriptorSet(layout);
 	REQUIRE(descriptors.valid());
-	descriptors.setDynamicBuffer(0, uniform, elementSize);
+	REQUIRE_FALSE(descriptors.setDynamicBuffer(0, uniform, elementSize));
 
 	acm::Texture color = device.createTexture(acm::Format::B8G8R8A8_Unorm, extent);
 	acm::RenderTarget target = device.createRenderTarget(color, acm::RenderTargetConfig{acm::RenderTargetFinish::CopySrc});
@@ -70,7 +70,7 @@ TEST_CASE("a dynamic uniform offset selects the right slice", "[acm][gpu]")
 	acm::Buffer readback = device.createBuffer(size_t(kSize) * kSize * 4, acm::BufferUsage::TransferDst);
 	acm::CommandPool pool = device.createCommandPool();
 	acm::CommandBuffer cmd = pool.allocate();
-	cmd.begin();
+	REQUIRE_FALSE(cmd.begin());
 	cmd.beginRendering(target);
 	cmd.setViewportAndScissor(extent);
 	cmd.bindPipeline(pipeline);
@@ -78,7 +78,7 @@ TEST_CASE("a dynamic uniform offset selects the right slice", "[acm][gpu]")
 	cmd.draw(3);
 	cmd.endRendering();
 	cmd.copyTextureToBuffer(color, readback);
-	cmd.end();
+	REQUIRE_FALSE(cmd.end());
 
 	REQUIRE_FALSE(device.submitSync(cmd));
 

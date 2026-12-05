@@ -41,7 +41,7 @@ TEST_CASE("a compute shader writes a storage image", "[acm][gpu]")
 	REQUIRE(layout.valid());
 	acm::DescriptorSet descriptors = device.createDescriptorSet(layout);
 	REQUIRE(descriptors.valid());
-	descriptors.setStorageImage(0, image);
+	REQUIRE_FALSE(descriptors.setStorageImage(0, image));
 
 	acm::ComputePipeline pipeline = device.createComputePipeline(device.createShader(acmtest::computeStoreImageSpirv()), layout);
 	REQUIRE(pipeline.valid());
@@ -49,14 +49,14 @@ TEST_CASE("a compute shader writes a storage image", "[acm][gpu]")
 	acm::Buffer readback = device.createBuffer(size_t(kSize) * kSize * 4, acm::BufferUsage::TransferDst);
 	REQUIRE(readback.valid());
 
-	device.submitSync([&](acm::CommandBuffer& cmd)
-					  {
+	REQUIRE_FALSE(device.submitSync([&](acm::CommandBuffer& cmd)
+									{
 						  cmd.transitionImage(image, acm::ImageLayout::Undefined, acm::ImageLayout::General);
 						  cmd.bindComputePipeline(pipeline);
 						  cmd.bindComputeDescriptorSet(pipeline, descriptors);
 						  cmd.dispatch(kSize / 8, kSize / 8, 1);
 						  cmd.transitionImage(image, acm::ImageLayout::General, acm::ImageLayout::TransferSrc);
-						  cmd.copyTextureToBuffer(image, readback); });
+						  cmd.copyTextureToBuffer(image, readback); }));
 
 	// The compute shader wrote solid green. R8G8B8A8 memory order is [R,G,B,A].
 	const auto* px = static_cast<const uint8_t*>(readback.map());

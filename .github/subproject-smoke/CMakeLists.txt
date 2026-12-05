@@ -23,3 +23,7 @@ endif()
 add_executable(parent-runtime-smoke runtime.cpp)
 target_link_libraries(parent-runtime-smoke PRIVATE archimedes Vulkan::Loader)
 acm_stage_vulkan_runtime(parent-runtime-smoke)
+
+# The parent's own shader, compiled at build time and embedded in its binary. This call too
+# runs in this project's scope, so the compiler must be found from here.
+acm_embed_shaders(parent-runtime-smoke NAMESPACE smoke SHADERS smoke.comp)

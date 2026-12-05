@@ -12,6 +12,9 @@
 
 namespace acm
 {
+	// A failure as a value: empty on success, otherwise why. Each call that returns one is
+	// [[nodiscard]] on its own, not through this class, because a command buffer's recording
+	// calls may go unchecked one by one: its sticky error() keeps their first rejection.
 	class Error
 	{
 	public:

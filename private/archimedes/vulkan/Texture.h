@@ -51,7 +51,8 @@ namespace acm::vulkan
 
 		// Recording
 		void recordCopyToBuffer(VkCommandBuffer commandBuffer, const acm::vulkan::Buffer& buffer) const;
-		void recordTransition(VkCommandBuffer commandBuffer, acm::ImageLayout from, acm::ImageLayout to) const;
+		// `stages` is null for the layouts' assumed stages (acm::ImageLayout).
+		void recordTransition(VkCommandBuffer commandBuffer, acm::ImageLayout from, acm::ImageLayout to, const acm::ShaderStage* stages) const;
 
 		// Upload
 		acm::Error upload(const void* pixels, size_t size);

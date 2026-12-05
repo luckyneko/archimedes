@@ -33,7 +33,9 @@ namespace acm
 	// belongs to the command buffer, not the handle, so every copy reports the same one.
 	// Renderer::render and Device::submitSync(record) check it and do not submit a failed
 	// recording; Device::submitSync(commandBuffer) submits what was recorded, so check
-	// error() first when partial work must not run.
+	// error() first when partial work must not run. So the recording calls are not
+	// [[nodiscard]], while begin(), end() and error() are. Check a recording call on its own
+	// when a later call depends on it: a draw does not check what was bound before it.
 	//
 	// Lifetime. A command buffer does not retain the resources recorded into it (buffers,
 	// textures, pipelines, descriptor sets, render targets). Destroying a dropped resource
@@ -57,12 +59,12 @@ namespace acm
 		// State
 		void reset();
 		bool valid() const;
-		acm::Error error() const;
+		[[nodiscard]] acm::Error error() const;
 		acm::backend::CommandBuffer* backend() const;
 
 		// Recording
-		acm::Error begin();
-		acm::Error end();
+		[[nodiscard]] acm::Error begin();
+		[[nodiscard]] acm::Error end();
 
 		// Rendering
 		// Begins dynamic rendering over target and clears color/depth attachments. Only
@@ -112,8 +114,13 @@ namespace acm
 		// stages. Works within one command buffer and across queue-ordered submissions.
 		acm::Error bufferBarrier(const acm::Buffer& buffer, acm::ShaderStage srcStage, acm::ShaderStage dstStage);
 		// Records a color texture layout transition for explicit cases such as storage-image
-		// compute writes and copy-out/read-after-write paths. `to` may not be Undefined.
+		// compute writes and copy-out/read-after-write paths. `to` may not be Undefined. The
+		// barrier waits for the texture's use in `from` and readies it for its use in `to`:
+		// a transfer layout's use is a copy, and a shader layout's (General, ShaderReadOnly)
+		// is in `stages`, which must not be empty. Without `stages`, General is a compute
+		// shader's and ShaderReadOnly a fragment shader's.
 		acm::Error transitionImage(const acm::Texture& texture, acm::ImageLayout from, acm::ImageLayout to);
+		acm::Error transitionImage(const acm::Texture& texture, acm::ImageLayout from, acm::ImageLayout to, acm::ShaderStage stages);
 
 	private:
 		// Construction

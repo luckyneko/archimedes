@@ -49,7 +49,7 @@ TEST_CASE("an anisotropic sampler samples correctly", "[acm][gpu]")
 
 	acm::Texture texA = device.createTexture(acm::Format::B8G8R8A8_Unorm, extent);
 	REQUIRE(texA.valid());
-	texA.upload(pixels.data(), pixels.size());
+	REQUIRE_FALSE(texA.upload(pixels.data(), pixels.size()));
 
 	acm::Texture texB = device.createTexture(acm::Format::B8G8R8A8_Unorm, extent);
 	acm::RenderTarget targetB = device.createRenderTarget(texB, acm::RenderTargetConfig{acm::RenderTargetFinish::CopySrc});
@@ -61,7 +61,7 @@ TEST_CASE("an anisotropic sampler samples correctly", "[acm][gpu]")
 	acm::DescriptorSetLayout layout = device.createDescriptorSetLayout(1);
 	acm::DescriptorSet descriptors = device.createDescriptorSet(layout);
 	REQUIRE(descriptors.valid());
-	descriptors.setTexture(0, texA, sampler);
+	REQUIRE_FALSE(descriptors.setTexture(0, texA, sampler));
 
 	acm::PipelineShaders shaders;
 	shaders.vertex = device.createShader(acmtest::fullscreenVertSpirv());
@@ -78,7 +78,7 @@ TEST_CASE("an anisotropic sampler samples correctly", "[acm][gpu]")
 	acm::CommandBuffer cmd = pool.allocate();
 	REQUIRE(cmd.valid());
 
-	cmd.begin();
+	REQUIRE_FALSE(cmd.begin());
 	cmd.beginRendering(targetB);
 	cmd.setViewportAndScissor(extent);
 	cmd.bindPipeline(pipeline);
@@ -86,7 +86,7 @@ TEST_CASE("an anisotropic sampler samples correctly", "[acm][gpu]")
 	cmd.draw(3);
 	cmd.endRendering();
 	cmd.copyTextureToBuffer(texB, readback);
-	cmd.end();
+	REQUIRE_FALSE(cmd.end());
 
 	REQUIRE_FALSE(device.submitSync(cmd));
 

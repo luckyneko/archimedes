@@ -70,14 +70,14 @@ TEST_CASE("render to texture produces a red triangle", "[acm][gpu]")
 	acm::CommandBuffer cmd = pool.allocate();
 	REQUIRE(cmd.valid());
 
-	cmd.begin();
+	REQUIRE_FALSE(cmd.begin());
 	cmd.beginRendering(target);
 	cmd.setViewportAndScissor(extent);
 	cmd.bindPipeline(pipeline);
 	cmd.draw(3);
 	cmd.endRendering();
 	cmd.copyTextureToBuffer(texture, readback);
-	cmd.end();
+	REQUIRE_FALSE(cmd.end());
 
 	REQUIRE_FALSE(device.submitSync(cmd));
 

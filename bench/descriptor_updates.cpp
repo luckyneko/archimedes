@@ -27,8 +27,7 @@ TEST_CASE("descriptor_updates", "[bench][fast][gpu]")
 
 	BENCHMARK("acm(uniform-buffer)")
 	{
-		uniformSet.setBuffer(0, uniform);
-		return uniformSet.valid();
+		return !uniformSet.setBuffer(0, uniform) && uniformSet.valid();
 	};
 
 	acm::Buffer dynamicUniform = stack.device.createBuffer(512, acm::BufferUsage::Uniform);
@@ -42,8 +41,7 @@ TEST_CASE("descriptor_updates", "[bench][fast][gpu]")
 
 	BENCHMARK("acm(dynamic-uniform-buffer)")
 	{
-		dynamicSet.setDynamicBuffer(0, dynamicUniform, 256);
-		return dynamicSet.valid();
+		return !dynamicSet.setDynamicBuffer(0, dynamicUniform, 256) && dynamicSet.valid();
 	};
 
 	acm::Texture texture = stack.device.createTexture(acm::Format::B8G8R8A8_Unorm, acm::Extent2D{64, 64});
@@ -57,7 +55,6 @@ TEST_CASE("descriptor_updates", "[bench][fast][gpu]")
 
 	BENCHMARK("acm(combined-image-sampler)")
 	{
-		textureSet.setTexture(0, texture, sampler);
-		return textureSet.valid();
+		return !textureSet.setTexture(0, texture, sampler) && textureSet.valid();
 	};
 }

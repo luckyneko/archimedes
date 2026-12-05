@@ -99,7 +99,8 @@ bool SpriteAtlasExample::onInit(acm::Device& device, const std::vector<RenderCon
 		if (!m_textures[i].valid())
 			return false;
 		const std::vector<uint8_t> px = makeTexture(i);
-		m_textures[i].upload(px.data(), px.size());
+		if (m_textures[i].upload(px.data(), px.size()))
+			return false;
 	}
 	m_sampler = device.createSampler();
 	if (!m_sampler.valid())
@@ -114,7 +115,8 @@ bool SpriteAtlasExample::onInit(acm::Device& device, const std::vector<RenderCon
 	m_spriteBuffer = device.createBuffer(scratch.size(), acm::BufferUsage::Uniform);
 	if (!m_spriteBuffer.valid())
 		return false;
-	m_spriteBuffer.write(scratch.data(), scratch.size());
+	if (m_spriteBuffer.write(scratch.data(), scratch.size()))
+		return false;
 
 	// Binding 0: per-sprite dynamic uniform (vertex). Binding 1: a 3-element sampler array.
 	m_layout = device.createDescriptorSetLayout({
@@ -126,9 +128,13 @@ bool SpriteAtlasExample::onInit(acm::Device& device, const std::vector<RenderCon
 	m_descriptor = device.createDescriptorSet(m_layout);
 	if (!m_descriptor.valid())
 		return false;
-	m_descriptor.setDynamicBuffer(0, m_spriteBuffer, sizeof(SpriteData));
+	if (m_descriptor.setDynamicBuffer(0, m_spriteBuffer, sizeof(SpriteData)))
+		return false;
 	for (uint32_t i = 0; i < kTextureCount; ++i)
-		m_descriptor.setTexture(1, m_textures[i], m_sampler, i);
+	{
+		if (m_descriptor.setTexture(1, m_textures[i], m_sampler, i))
+			return false;
+	}
 
 	acm::PipelineShaders shaders;
 	shaders.vertex = tb::loadShader(device, "sprite.vert.spv");
@@ -139,15 +145,16 @@ bool SpriteAtlasExample::onInit(acm::Device& device, const std::vector<RenderCon
 	return m_pipeline.valid();
 }
 
-void SpriteAtlasExample::onUpdate(acm::Device&, float)
+acm::Error SpriteAtlasExample::onUpdate(acm::Device&, float)
 {
 	// Sprites are static (written once in onInit), so nothing changes per frame.
+	return {};
 }
 
-void SpriteAtlasExample::onRenderView(uint32_t viewIndex, float)
+acm::Error SpriteAtlasExample::onRenderView(uint32_t viewIndex, float)
 {
-	m_views[viewIndex]->renderer().render([&](acm::CommandBuffer& cmd, uint32_t)
-										  {
+	return m_views[viewIndex]->renderer().render([&](acm::CommandBuffer& cmd, uint32_t)
+												 {
 											  cmd.bindPipeline(m_pipeline);
 											  for (uint32_t i = 0; i < m_spriteCount; ++i)
 											  {

@@ -65,8 +65,8 @@ bool InstancedCubesExample::onInit(acm::Device& device, const std::vector<Render
 	m_indexBuffer = device.createBuffer(indices.size() * sizeof(uint32_t), acm::BufferUsage::Index);
 	if (!m_vertexBuffer.valid() || !m_indexBuffer.valid())
 		return false;
-	m_vertexBuffer.write(verts.data(), vertexBytes);
-	m_indexBuffer.write(indices.data(), indices.size() * sizeof(uint32_t));
+	if (m_vertexBuffer.write(verts.data(), vertexBytes) || m_indexBuffer.write(indices.data(), indices.size() * sizeof(uint32_t)))
+		return false;
 	m_indexCount = uint32_t(indices.size());
 
 	// One dynamic-uniform slot per cube, each aligned to the device's requirement.
@@ -83,7 +83,8 @@ bool InstancedCubesExample::onInit(acm::Device& device, const std::vector<Render
 	m_descriptor = device.createDescriptorSet(m_layout);
 	if (!m_descriptor.valid())
 		return false;
-	m_descriptor.setDynamicBuffer(0, m_objectBuffer, sizeof(ObjectData));
+	if (m_descriptor.setDynamicBuffer(0, m_objectBuffer, sizeof(ObjectData)))
+		return false;
 
 	acm::Shader vertex = tb::loadShader(device, "cube_instanced.vert.spv");
 	acm::Shader fragment = tb::loadShader(device, "cube_instanced.frag.spv");
@@ -103,7 +104,7 @@ bool InstancedCubesExample::onInit(acm::Device& device, const std::vector<Render
 	return m_pipeline.valid();
 }
 
-void InstancedCubesExample::onUpdate(acm::Device& device, float time)
+acm::Error InstancedCubesExample::onUpdate(acm::Device& device, float time)
 {
 	// The per-cube buffer is rewritten every frame and read by the in-flight draws; idle
 	// the device first so we don't clobber a frame still being read. (A simple-correct
@@ -130,13 +131,13 @@ void InstancedCubesExample::onUpdate(acm::Device& device, float time)
 		cubeColor(i, obj.color);
 		std::memcpy(m_scratch.data() + i * m_stride, &obj, sizeof(obj));
 	}
-	m_objectBuffer.write(m_scratch.data(), m_scratch.size());
+	return m_objectBuffer.write(m_scratch.data(), m_scratch.size());
 }
 
-void InstancedCubesExample::onRenderView(uint32_t viewIndex, float)
+acm::Error InstancedCubesExample::onRenderView(uint32_t viewIndex, float)
 {
-	m_views[viewIndex]->renderer().render([&](acm::CommandBuffer& cmd, uint32_t)
-										  {
+	return m_views[viewIndex]->renderer().render([&](acm::CommandBuffer& cmd, uint32_t)
+												 {
 											  cmd.bindPipeline(m_pipeline);
 											  cmd.bindVertexBuffer(m_vertexBuffer);
 											  cmd.bindIndexBuffer(m_indexBuffer);

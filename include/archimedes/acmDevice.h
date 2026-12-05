@@ -42,7 +42,7 @@ namespace acm
 		// State
 		void reset();
 		bool valid() const;
-		acm::Error error() const;
+		[[nodiscard]] acm::Error error() const;
 		// Opaque backend handle for the Vulkan-interop seam (acmVulkanInterop.h). Not a
 		// public native-handle API on its own — the raw VkPhysicalDevice/VkDevice/VkQueue
 		// accessors live in acm::interop.
@@ -114,11 +114,11 @@ namespace acm
 		// recording calls was rejected, nothing is submitted and the first rejection
 		// (CommandBuffer::error()) is returned. Resources the callback records must stay
 		// alive until submitSync returns (see acmCommandBuffer.h, Lifetime).
-		acm::Error submitSync(const std::function<void(acm::CommandBuffer& cmd)>& record);
+		[[nodiscard]] acm::Error submitSync(const std::function<void(acm::CommandBuffer& cmd)>& record);
 		// Submits an ended command buffer as recorded, with the same waiting, locking and
 		// garbage collection as above; a rejected recording call is not in it, so check
 		// commandBuffer.error() first when that matters.
-		acm::Error submitSync(const acm::CommandBuffer& commandBuffer);
+		[[nodiscard]] acm::Error submitSync(const acm::CommandBuffer& commandBuffer);
 
 	private:
 		// Construction

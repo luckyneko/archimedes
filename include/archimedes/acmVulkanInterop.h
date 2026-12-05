@@ -40,7 +40,7 @@ namespace acm::interop
 	// font/texture upload path does this from ImGui_ImplVulkan_NewFrame). Do not call
 	// Archimedes APIs that submit, present, or wait on the same device from inside the
 	// callback.
-	acm::Error withQueue(acm::Device& dev, const std::function<void(VkQueue)>& work);
+	[[nodiscard]] acm::Error withQueue(acm::Device& dev, const std::function<void(VkQueue)>& work);
 
 	// Adopt a VkSurfaceKHR produced by external platform code (e.g.
 	// glfwCreateWindowSurface) as an acm::Surface. Ownership of the VkSurfaceKHR moves
