@@ -1,0 +1,9 @@
+#version 450
+
+// The parent project's own shader, embedded in its binary by acm_embed_shaders: the smoke
+// creates it on the CPU device, so the bytes embedded are SPIR-V a device takes.
+layout(local_size_x = 1) in;
+
+void main()
+{
+}

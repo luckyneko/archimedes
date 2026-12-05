@@ -80,6 +80,18 @@ with `instance.graphicsOptions()` (hardware first, the CPU device last) or
 thread pool, cap the CPU driver's threads with
 `acm::useStagedVulkanRuntime(acm::RuntimeConfig{threads})`.
 
+A target that carries its own GLSL can have it compiled at build time and embedded, so no
+`.spv` file is staged beside the binary:
+
+```cmake
+acm_embed_shaders(my-app NAMESPACE myapp SHADERS shaders/scene.vert shaders/scene.frag)
+```
+
+That gives `my-app` a generated header, `my-appshaders.h`, declaring
+`const std::vector<char>& myapp::sceneVert()` and `sceneFrag()`, ready for
+`device.createShader(...)`. The compiler is a system `glslc` or `glslangValidator`, else
+glslang built from source on the first call ([docs/TOOLING.md](docs/TOOLING.md#glslang-and-shaders)).
+
 SwiftShader and MoltenVK are Apache-2.0: their licence texts are staged beside them
 (`vulkan/vk_swiftshader.LICENSE.txt`, `vulkan/vk_swiftshader.THIRD_PARTY_LICENSES.txt`,
 `vulkan/MoltenVK.LICENSE`) and listed in `ACM_SWIFTSHADER_LICENSES` / `ACM_MOLTENVK_LICENSES`

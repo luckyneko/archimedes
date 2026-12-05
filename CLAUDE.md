@@ -160,7 +160,9 @@ handles.
   every CI lane. GCC and Clang warn where MSVC does not (a partly initialized aggregate, an
   unneeded lambda capture), so CI is what proves a change clean there.
 - **Shaders:** testbed GLSL in [testbed/shaders/](testbed/shaders/), compiled by
-  `vk_target_shaders()` for the Vulkan 1.3 target environment. Tests embed SPIR-V
+  `vk_target_shaders()` for the Vulkan 1.3 target environment. A library that carries its
+  own shaders (a parent project's) embeds them with `acm_embed_shaders()`
+  ([cmake/acmShaders.cmake](cmake/acmShaders.cmake)). Tests embed SPIR-V
   ([test/test_spirv.h](test/test_spirv.h)) and need no compiler.
 - **Tests:** add to the existing files and helpers ([test/vk_test_helpers.h](test/vk_test_helpers.h));
   create every instance with `acmtest::createInstance()`, so the harness sees what it logs;
@@ -227,7 +229,8 @@ private/archimedes/vulkan/, src/vulkan/
 src/Platform*.cpp, src/vulkan/PlatformSurface.cpp
                          the only platform-specific code
 cmake/                   acmVulkan (headers, loader, MoltenVK, SwiftShader staging),
-                         acmWarnings, acmSanitize, addGLFW, addGlslang, addcatch2, addclangformat
+                         acmShaders (acm_embed_shaders), acmWarnings, acmSanitize, addGLFW,
+                         addGlslang, addcatch2, addclangformat
 test/                    Catch2 suite; vk_test_helpers.h, test_spirv*.h, tsan.supp
 bench/                   bench-archimedes workloads, report.py, history/
 testbed/                 example framework (src/), examples (src/examples/), shaders/

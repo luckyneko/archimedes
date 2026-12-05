@@ -1,14 +1,17 @@
 # Provides an offline GLSL -> SPIR-V compiler and the vk_target_shaders() helper.
+# acm_embed_shaders() (acmShaders.cmake) includes it on its first call.
 #
 # Prefers a system compiler (glslc from shaderc, or glslangValidator/glslang),
 # otherwise vendors glslang from source and builds its standalone compiler — no
 # system install required. Mirrors the other add*.cmake vendoring modules.
 #
-# Sets, for vk_target_shaders() (recomputed every configure — do NOT gate the
-# vendored target's creation behind a cache var, or a reconfigure skips it while
-# the cached compiler name dangles):
+# Sets, for vk_target_shaders() and acm_embed_shaders() (recomputed every configure
+# — do NOT gate the vendored target's creation behind a cache var, or a reconfigure
+# skips it while the cached compiler name dangles):
 #   ACM_GLSL_COMPILER       command/target that compiles one shader
 #   ACM_GLSL_COMPILER_FLAG  per-compiler flag (glslc needs none; glslang needs -V)
+#   ACM_GLSL_TARGET_ENV     the Vulkan 1.3 target environment, as this compiler spells
+#                           it: glslc takes one argument, glslang two
 
 find_program(_acm_glslc NAMES glslc)
 find_program(_acm_glslang NAMES glslangValidator glslang)
@@ -17,10 +20,12 @@ if(_acm_glslc)
 	message(STATUS "Using system glslc: ${_acm_glslc}")
 	set(ACM_GLSL_COMPILER "${_acm_glslc}")
 	set(ACM_GLSL_COMPILER_FLAG "")
+	set(ACM_GLSL_TARGET_ENV "--target-env=vulkan1.3")
 elseif(_acm_glslang)
 	message(STATUS "Using system glslang: ${_acm_glslang}")
 	set(ACM_GLSL_COMPILER "${_acm_glslang}")
 	set(ACM_GLSL_COMPILER_FLAG "-V")
+	set(ACM_GLSL_TARGET_ENV --target-env vulkan1.3)
 else()
 	# --- Vendor glslang (standalone compiler) ----------------------------
 	# No system compiler found: fetch glslang and build its standalone. The
@@ -56,6 +61,7 @@ else()
 	# build dependency) when used in add_custom_command COMMAND.
 	set(ACM_GLSL_COMPILER "glslang-standalone")
 	set(ACM_GLSL_COMPILER_FLAG "-V")
+	set(ACM_GLSL_TARGET_ENV --target-env vulkan1.3)
 endif()
 
 # Compiles GLSL sources to SPIR-V (<name>.spv) under <bindir>/shaders/ and makes
@@ -72,7 +78,7 @@ function(vk_target_shaders TARGET)
 		add_custom_command(
 			OUTPUT "${SHADER_OUT}"
 			COMMAND ${CMAKE_COMMAND} -E make_directory "${CMAKE_CURRENT_BINARY_DIR}/shaders"
-			COMMAND ${ACM_GLSL_COMPILER} ${ACM_GLSL_COMPILER_FLAG} --target-env vulkan1.3 "${CMAKE_CURRENT_SOURCE_DIR}/${SHADER_IN}" -o "${SHADER_OUT}"
+			COMMAND ${ACM_GLSL_COMPILER} ${ACM_GLSL_COMPILER_FLAG} ${ACM_GLSL_TARGET_ENV} "${CMAKE_CURRENT_SOURCE_DIR}/${SHADER_IN}" -o "${SHADER_OUT}"
 			DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/${SHADER_IN}"
 			COMMENT "Compiling shader ${FILE_NAME}"
 			VERBATIM
