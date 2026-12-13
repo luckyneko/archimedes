@@ -12,6 +12,7 @@
 #include <archimedes/archimedes.h>
 
 #include <catch2/catch_all.hpp>
+#include <cstddef>
 #include <cstdint>
 #include <utility>
 
@@ -74,6 +75,66 @@ TEST_CASE("Pipeline builds from shaders + render target", "[acm][gpu]")
 	vert.reset();
 	frag.reset();
 	REQUIRE(pipeline.valid());
+}
+
+// Each draw reads the push constants recorded before it, in its vertex and its fragment
+// shader: two draws of one pipeline, a push before each, fill the target's two halves, each
+// in its own push's colour.
+TEST_CASE("push constants reach the vertex and fragment shaders of each draw after them", "[acm][gpu]")
+{
+	acm::Instance instance = acmtest::createInstance();
+	acmtest::requireInstance(instance);
+	uint32_t queueIndex = 0;
+	const acm::DeviceInfo* gpu = acmtest::selectGraphicsDevice(instance, queueIndex);
+	acm::Device device = instance.createDevice(*gpu, queueIndex);
+	REQUIRE(device.valid());
+
+	constexpr uint32_t kSize = 32;
+	const acm::Extent2D extent{kSize, kSize};
+	acm::Texture color = device.createTexture(acm::Format::B8G8R8A8_Unorm, extent);
+	acm::RenderTarget target = device.createRenderTarget(color, acm::RenderTargetConfig{acm::RenderTargetFinish::CopySrc});
+	REQUIRE(target.valid());
+	const acm::PipelineShaders shaders{device.createShader(acmtest::pushQuadVertSpirv()), device.createShader(acmtest::pushColourFragSpirv())};
+	acm::PipelineConfig config;
+	config.pushConstantBytes = 5 * sizeof(float); // a vec4 colour, then the quad's left edge
+	acm::Pipeline pipeline = device.createPipeline(shaders, target, config);
+	REQUIRE(pipeline.valid());
+
+	acm::PipelineConfig tooMany;
+	tooMany.pushConstantBytes = device.deviceInfo().limits.maxPushConstantsSize + 4;
+	acm::Pipeline refused = device.createPipeline(shaders, target, tooMany);
+	REQUIRE_FALSE(refused.valid());
+	CHECK_THAT(refused.error().message(), Catch::Matchers::ContainsSubstring("maxPushConstantsSize"));
+	acm::PipelineConfig partWord;
+	partWord.pushConstantBytes = 18;
+	REQUIRE_FALSE(device.createPipeline(shaders, target, partWord).valid());
+
+	acm::Buffer readback = device.createBuffer(size_t(kSize) * kSize * 4, acm::BufferUsage::TransferDst);
+	REQUIRE(readback.valid());
+	const float red[5] = {1.0f, 0.0f, 0.0f, 1.0f, -1.0f};
+	const float green[5] = {0.0f, 1.0f, 0.0f, 1.0f, 0.0f};
+	REQUIRE_FALSE(device.submitSync([&](acm::CommandBuffer& cmd)
+									{
+										cmd.beginRendering(target);
+										cmd.setViewportAndScissor(extent);
+										cmd.bindPipeline(pipeline);
+										cmd.pushConstants(pipeline, red, sizeof(red));
+										cmd.draw(6);
+										cmd.pushConstants(pipeline, green, sizeof(green));
+										cmd.draw(6);
+										cmd.endRendering();
+										cmd.copyTextureToBuffer(color, readback); }));
+
+	const auto* px = static_cast<const uint8_t*>(readback.map());
+	REQUIRE(px != nullptr);
+	const size_t row = size_t(kSize / 2) * kSize;
+	const uint8_t* left = px + (row + kSize / 4) * 4;	   // B, G, R, A
+	const uint8_t* right = px + (row + 3 * kSize / 4) * 4; // B, G, R, A
+	const bool leftRed = left[2] > 200 && left[1] < 60 && left[0] < 60;
+	const bool rightGreen = right[1] > 200 && right[2] < 60 && right[0] < 60;
+	readback.unmap();
+	CHECK(leftRed);
+	CHECK(rightGreen);
 }
 
 TEST_CASE("Pipeline is invalid when a shader is", "[acm][gpu]")

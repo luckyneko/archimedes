@@ -298,6 +298,38 @@ TEST_CASE("recording calls reject invalid arguments with a sticky error", "[acm]
 		REQUIRE_FALSE(cmd.end());
 	}
 
+	SECTION("push constants")
+	{
+		// A pipeline that declared none takes none, inside a rendering scope or out of one.
+		const uint32_t words[4] = {1, 2, 3, 4};
+		requireRejected(s, cmd, true, "without push constants", [&](acm::CommandBuffer& c)
+						{ c.pushConstants(s.pipeline, words, 4); });
+		requireRejected(s, cmd, false, "without push constants", [&](acm::CommandBuffer& c)
+						{ c.pushConstants(s.compute, words, 4); });
+		requireRejected(s, cmd, true, "invalid graphics pipeline", [&](acm::CommandBuffer& c)
+						{ c.pushConstants(acm::Pipeline{}, words, 4); });
+		requireRejected(s, cmd, false, "invalid compute pipeline", [&](acm::CommandBuffer& c)
+						{ c.pushConstants(acm::ComputePipeline{}, words, 4); });
+
+		// One that declared 8 bytes takes whole words of real data, and no more than 8.
+		acm::ComputePipelineConfig config;
+		config.pushConstantBytes = 8;
+		acm::ComputePipeline pushing = device.createComputePipeline(device.createShader(acmtest::pushFillSpirv()), s.computeLayout, config);
+		REQUIRE(pushing.valid());
+		requireRejected(s, cmd, false, "exceed the 8", [&](acm::CommandBuffer& c)
+						{ c.pushConstants(pushing, words, 12); });
+		requireRejected(s, cmd, false, "multiple of 4", [&](acm::CommandBuffer& c)
+						{ c.pushConstants(pushing, words, 6); });
+		requireRejected(s, cmd, false, "multiple of 4", [&](acm::CommandBuffer& c)
+						{ c.pushConstants(pushing, words, 0); });
+		requireRejected(s, cmd, false, "non-null", [&](acm::CommandBuffer& c)
+						{ c.pushConstants(pushing, nullptr, 8); });
+		REQUIRE_FALSE(cmd.begin());
+		REQUIRE_FALSE(cmd.pushConstants(pushing, words, 4));
+		REQUIRE_FALSE(cmd.pushConstants(pushing, words, 8));
+		REQUIRE_FALSE(cmd.end());
+	}
+
 	SECTION("recording outside begin/end")
 	{
 		REQUIRE_FALSE(cmd.begin());

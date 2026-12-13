@@ -68,6 +68,7 @@ TEST_CASE("Device limits are the physical device's and at least what Vulkan 1.3 
 	CHECK(limits.maxStorageBufferRange == properties.limits.maxStorageBufferRange);
 	for (size_t axis = 0; axis < 3; ++axis)
 		CHECK(limits.maxComputeWorkGroupCount[axis] == properties.limits.maxComputeWorkGroupCount[axis]);
+	CHECK(limits.maxPushConstantsSize == properties.limits.maxPushConstantsSize);
 
 	CHECK(limits.maxImageDimension2D >= 4096);
 	CHECK(limits.maxFramebufferWidth >= 4096);
@@ -78,6 +79,7 @@ TEST_CASE("Device limits are the physical device's and at least what Vulkan 1.3 
 	CHECK(limits.maxStorageBufferRange >= (uint32_t(1) << 27));
 	for (uint32_t groups : limits.maxComputeWorkGroupCount)
 		CHECK(groups >= 65535);
+	CHECK(limits.maxPushConstantsSize >= 128);
 }
 
 TEST_CASE("Device feature config controls optional and required features", "[acm][gpu]")

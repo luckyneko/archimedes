@@ -75,6 +75,68 @@ TEST_CASE("a compute shader fills a storage buffer", "[acm][gpu]")
 	REQUIRE(allCorrect);
 }
 
+// Each dispatch reads the push constants recorded before it: two dispatches of one pipeline,
+// a push before each, write two runs, each from its own push.
+TEST_CASE("push constants reach each dispatch recorded after them", "[acm][gpu]")
+{
+	acm::Instance instance = acmtest::createInstance();
+	acmtest::requireInstance(instance);
+	uint32_t queueIndex = 0;
+	const acm::DeviceInfo* gpu = acmtest::selectGraphicsDevice(instance, queueIndex);
+	acm::Device device = instance.createDevice(*gpu, queueIndex);
+	REQUIRE(device.valid());
+
+	constexpr uint32_t kRun = 64;
+	acm::Buffer storage = device.createBuffer(2 * kRun * sizeof(uint32_t), acm::BufferUsage::Storage);
+	REQUIRE(storage.valid());
+	std::vector<uint32_t> zeros(2 * kRun, 0);
+	REQUIRE_FALSE(storage.write(zeros.data(), zeros.size() * sizeof(uint32_t)));
+	acm::DescriptorSetLayout layout = device.createDescriptorSetLayout({
+		{0, acm::DescriptorType::StorageBuffer, acm::ShaderStage::Compute},
+	});
+	acm::DescriptorSet descriptors = device.createDescriptorSet(layout);
+	REQUIRE(descriptors.valid());
+	REQUIRE_FALSE(descriptors.setBuffer(0, storage));
+
+	acm::Shader shader = device.createShader(acmtest::pushFillSpirv());
+	acm::ComputePipelineConfig config;
+	config.pushConstantBytes = 2 * sizeof(uint32_t);
+	acm::ComputePipeline pipeline = device.createComputePipeline(shader, layout, config);
+	REQUIRE(pipeline.valid());
+
+	// What a device cannot hold, or a part of a word, is refused when the pipeline is made.
+	acm::ComputePipelineConfig tooMany;
+	tooMany.pushConstantBytes = device.deviceInfo().limits.maxPushConstantsSize + 4;
+	acm::ComputePipeline refused = device.createComputePipeline(shader, layout, tooMany);
+	REQUIRE_FALSE(refused.valid());
+	CHECK_THAT(refused.error().message(), Catch::Matchers::ContainsSubstring("maxPushConstantsSize"));
+	acm::ComputePipelineConfig partWord;
+	partWord.pushConstantBytes = 6;
+	REQUIRE_FALSE(device.createComputePipeline(shader, layout, partWord).valid());
+
+	const uint32_t first[2] = {0, 1000};
+	const uint32_t second[2] = {kRun, 5000};
+	REQUIRE_FALSE(device.submitSync([&](acm::CommandBuffer& cmd)
+									{
+										cmd.bindComputePipeline(pipeline);
+										cmd.bindComputeDescriptorSet(pipeline, descriptors);
+										cmd.pushConstants(pipeline, first, sizeof(first));
+										cmd.dispatch(1);
+										cmd.pushConstants(pipeline, second, sizeof(second));
+										cmd.dispatch(1); }));
+
+	const auto* values = static_cast<const uint32_t*>(storage.map());
+	REQUIRE(values != nullptr);
+	size_t wrong = 0;
+	for (uint32_t i = 0; i < kRun; ++i)
+	{
+		wrong += values[i] != 1000 + i;
+		wrong += values[kRun + i] != 5000 + i;
+	}
+	storage.unmap();
+	CHECK(wrong == 0);
+}
+
 TEST_CASE("a barrier feeds compute output into a graphics read in one command buffer", "[acm][gpu]")
 {
 	acm::Instance instance = acmtest::createInstance();

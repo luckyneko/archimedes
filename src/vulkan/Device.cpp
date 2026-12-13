@@ -429,14 +429,14 @@ namespace acm::vulkan
 		return acm::Pipeline(std::move(inserted.resource));
 	}
 
-	acm::ComputePipeline Device::createComputePipeline(const acm::Shader& compute, const acm::DescriptorSetLayout& layout)
+	acm::ComputePipeline Device::createComputePipeline(const acm::Shader& compute, const acm::DescriptorSetLayout& layout, const acm::ComputePipelineConfig& config)
 	{
 		if (!compute.valid() || &compute.backend()->owner() != this)
 			return acm::ComputePipeline(acm::Error("failed to create compute pipeline from invalid shader"));
 		if (layout.valid() && &layout.backend()->owner() != this)
 			return acm::ComputePipeline(acm::Error("failed to create compute pipeline from invalid descriptor layout"));
-		auto inserted = emplaceResource(m_computePipelines, [this, &compute, &layout]
-										{ return ComputePipeline(*this, compute, layout); });
+		auto inserted = emplaceResource(m_computePipelines, [this, &compute, &layout, &config]
+										{ return ComputePipeline(*this, compute, layout, config); });
 		if (!inserted.valid())
 			return acm::ComputePipeline(constructionError(std::move(inserted.error), "failed to create compute pipeline"));
 		return acm::ComputePipeline(std::move(inserted.resource));

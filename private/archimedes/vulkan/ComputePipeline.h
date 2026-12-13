@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include "archimedes/acmComputePipeline.h"
 #include "archimedes/acmDescriptorSetLayout.h"
 #include "archimedes/acmError.h"
 #include "archimedes/acmShader.h"
@@ -28,7 +29,7 @@ namespace acm::vulkan
 	public:
 		// Lifetime
 		ComputePipeline() = default;
-		ComputePipeline(acm::vulkan::Device& owner, const acm::Shader& compute, const acm::DescriptorSetLayout& layout);
+		ComputePipeline(acm::vulkan::Device& owner, const acm::Shader& compute, const acm::DescriptorSetLayout& layout, const acm::ComputePipelineConfig& config);
 		~ComputePipeline();
 		ComputePipeline(const ComputePipeline&) = delete;
 		ComputePipeline& operator=(const ComputePipeline&) = delete;
@@ -49,6 +50,10 @@ namespace acm::vulkan
 		// layout, or from one with identical bindings (as Pipeline::acceptsDescriptorSet).
 		bool acceptsDescriptorSet(const acm::vulkan::DescriptorSet& set) const;
 
+		// Push constants
+		// The bytes the pipeline declared (ComputePipelineConfig::pushConstantBytes).
+		uint32_t pushConstantBytes() const { return m_pushConstantBytes; }
+
 	private:
 		// Internals
 		void release();
@@ -57,6 +62,7 @@ namespace acm::vulkan
 		acm::DescriptorSetLayout m_descriptorLayout;
 		// The retained layout's backend, kept for identity comparison on every bind.
 		const acm::vulkan::DescriptorSetLayout* m_descriptorLayoutIdentity{nullptr};
+		uint32_t m_pushConstantBytes{0};
 		VkPipelineLayout m_layout{VK_NULL_HANDLE};
 		VkPipeline m_pipeline{VK_NULL_HANDLE};
 		acm::Error m_error;

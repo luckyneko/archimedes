@@ -15,7 +15,7 @@ compute run without a GPU driver or on the CPU by choice
 loop that survives resizes and runs on several threads, offscreen render-to-texture
 (finished for a later draw, a compute read or a copy), textures (upload, mipmaps,
 storage), buffers, descriptor sets (uniform, dynamic uniform, storage, sampled images,
-arrays), depth, MSAA, configurable pipeline state, compute, a pooling memory allocator,
+arrays), push constants, depth, MSAA, configurable pipeline state, compute, a pooling memory allocator,
 error-returning recording and descriptor calls, and per-instance log handlers with Vulkan
 validation in the tests and CI.
 

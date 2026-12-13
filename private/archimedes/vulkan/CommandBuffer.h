@@ -81,6 +81,10 @@ namespace acm::vulkan
 		acm::Error bindComputeDescriptorSet(const acm::vulkan::ComputePipeline* pipeline, const acm::vulkan::DescriptorSet* set);
 		acm::Error dispatch(uint32_t groupsX, uint32_t groupsY, uint32_t groupsZ);
 
+		// Push constants
+		acm::Error pushConstants(const acm::vulkan::Pipeline* pipeline, const void* data, uint32_t bytes);
+		acm::Error pushConstants(const acm::vulkan::ComputePipeline* pipeline, const void* data, uint32_t bytes);
+
 		// Synchronization
 		acm::Error bufferBarrier(const acm::vulkan::Buffer* buffer, acm::ShaderStage srcStage, acm::ShaderStage dstStage);
 		// `stages` is null for the layouts' assumed stages (acm::ImageLayout).
@@ -92,6 +96,8 @@ namespace acm::vulkan
 		static acm::Error callError(const char* call, const char* reason);
 		// The error for a buffer whose usage lacks what `call` needs; `needs` says what.
 		static acm::Error usageError(const char* call, const acm::vulkan::Buffer& buffer, const char* needs);
+		// Why `bytes` from `data` cannot be pushed to a pipeline that declared `declared`, or no error.
+		static acm::Error pushConstantsError(const void* data, uint32_t bytes, uint32_t declared);
 		acm::Error fail(const char* message);
 		acm::Error fail(acm::Error error);
 		acm::Error requireRecording(const char* call);

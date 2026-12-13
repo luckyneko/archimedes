@@ -53,6 +53,10 @@ namespace acm::vulkan
 		// layout, or from one with identical bindings.
 		bool acceptsDescriptorSet(const acm::vulkan::DescriptorSet& set) const;
 
+		// Push constants
+		// The bytes the pipeline declared (PipelineConfig::pushConstantBytes).
+		uint32_t pushConstantBytes() const { return m_pushConstantBytes; }
+
 	private:
 		// Internals
 		void release();
@@ -64,6 +68,7 @@ namespace acm::vulkan
 		VkFormat m_colorFormat{VK_FORMAT_UNDEFINED};
 		VkFormat m_depthFormat{VK_FORMAT_UNDEFINED};
 		VkSampleCountFlagBits m_sampleCount{VK_SAMPLE_COUNT_1_BIT};
+		uint32_t m_pushConstantBytes{0};
 		VkPipelineLayout m_layout{VK_NULL_HANDLE};
 		VkPipeline m_pipeline{VK_NULL_HANDLE};
 		acm::Error m_error;

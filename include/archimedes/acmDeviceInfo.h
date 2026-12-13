@@ -60,6 +60,7 @@ namespace acm
 		uint32_t maxStorageBufferRange{0}; // bytes one storage buffer descriptor spans
 		// workgroups one dispatch launches, along x, y and z
 		std::array<uint32_t, 3> maxComputeWorkGroupCount{0, 0, 0};
+		uint32_t maxPushConstantsSize{0}; // bytes of push constants a pipeline may declare
 	};
 
 	struct DeviceConfig

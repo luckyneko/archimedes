@@ -108,6 +108,17 @@ namespace acm
 		acm::Error bindComputeDescriptorSet(const acm::ComputePipeline& pipeline, const acm::DescriptorSet& set);
 		acm::Error dispatch(uint32_t groupsX, uint32_t groupsY = 1, uint32_t groupsZ = 1);
 
+		// Push constants
+		// Writes `bytes` bytes from `data` to the push constants of a pipeline built with
+		// PipelineConfig::pushConstantBytes (ComputePipelineConfig's, for a compute
+		// pipeline), from offset 0, for the draws or dispatches recorded after it. `bytes`
+		// is a non-zero multiple of 4, at most what the pipeline declared; the bytes are
+		// copied into the command buffer, so `data` need not outlive the call. Inside or
+		// outside a rendering scope. Push again after binding a pipeline that declared a
+		// different size: what a pipeline reads before its first push is undefined.
+		acm::Error pushConstants(const acm::Pipeline& pipeline, const void* data, uint32_t bytes);
+		acm::Error pushConstants(const acm::ComputePipeline& pipeline, const void* data, uint32_t bytes);
+
 		// Synchronization
 		// Barriers are recorded outside a rendering scope.
 		// Makes shader reads/writes of a storage buffer visible between the named (non-empty)
