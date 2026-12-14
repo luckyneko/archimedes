@@ -195,14 +195,10 @@ namespace acm::vulkan
 			layoutInfo.setLayoutCount = 1;
 			layoutInfo.pSetLayouts = &setLayout;
 		}
-		VkPushConstantRange pushConstants = {};
-		pushConstants.stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
-		pushConstants.size = m_pushConstantBytes;
-		if (m_pushConstantBytes > 0)
-		{
-			layoutInfo.pushConstantRangeCount = 1;
-			layoutInfo.pPushConstantRanges = &pushConstants;
-		}
+		// The device's range, not one of this pipeline's own size: Device::pushConstantRange.
+		const VkPushConstantRange pushConstants = owner.pushConstantRange();
+		layoutInfo.pushConstantRangeCount = 1;
+		layoutInfo.pPushConstantRanges = &pushConstants;
 		if (vkCreatePipelineLayout(owner.vkDevice(), &layoutInfo, nullptr, &m_layout) != VK_SUCCESS)
 		{
 			m_error = acm::Error("failed to create pipeline layout");

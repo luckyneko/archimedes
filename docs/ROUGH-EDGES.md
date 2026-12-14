@@ -67,14 +67,12 @@ order, is in [WORK.md](../WORK.md). Remove an entry in the change that fixes it.
   Shader-dependent features are not checked against the SPIR-V: a fragment shader that writes
   storage without `fragmentStoresAndAtomics`, or a vertex shader that does (there is no
   `vertexPipelineStoresAndAtomics`), is caught only by validation.
-- **Push constants are one range a pipeline, checked only for size.** A pipeline declares a
-  byte count from offset 0 for its vertex and fragment stages together (or its compute
-  stage): there are no per-stage ranges and no push at an offset. The count is not checked
-  against the shaders' push-constant block, so a block larger than it, or one in a pipeline
-  that declared none, is caught only by validation; so is a draw or dispatch that reads bytes
-  never pushed. And because the range is part of the pipeline layout, pushed bytes and a bound
-  descriptor set carry over to another pipeline only if it declared the same count (and, for
-  the bytes, is of the same kind); a caller pushes and binds again otherwise.
+- **Push constants are one block from offset 0, checked only for size.** Every pipeline and
+  stage shares it: there are no per-stage ranges and no push at an offset, so a push for one
+  pipeline replaces what another reads there. The count a pipeline declares is not checked
+  against its shaders' push-constant block: a shader that reads past it reads what another
+  push left there, or bytes never pushed, which only validation reports. A push an external
+  renderer records through `acm::interop` is not seen, and neither is what it overwrites.
 - **Depth is shallow.** The format is always `D32_Sfloat` (no stencil, no capability query
   or fallback), `DepthState` covers only test, write and compare, and the depth buffer is
   cleared and discarded (`storeOp` `DONT_CARE`), so it cannot be sampled or read back.

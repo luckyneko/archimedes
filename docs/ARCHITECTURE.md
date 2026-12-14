@@ -368,6 +368,8 @@ rejected for:
   compute pipeline's layout);
 - `pushConstants` to a pipeline that declared none, of more bytes than it declared, or of
   anything but a non-zero multiple of 4 bytes from non-null data;
+- a draw or `dispatch` whose bound pipeline declared more push-constant bytes than have been
+  pushed since `begin()`;
 - `dispatch` with no compute pipeline bound or past `maxComputeWorkGroupCount`, a readback
   buffer smaller than width × height × texel size, empty barrier stages, a transition to
   `ImageLayout::Undefined` or of a depth texture, a zero viewport extent.
@@ -518,24 +520,26 @@ check against the active target, so an incompatible pair fails before Vulkan val
 sees it.
 
 **Push constants.** `PipelineConfig::pushConstantBytes` (and `ComputePipelineConfig`'s, for a
-compute pipeline) declares one push-constant range from offset 0, visible to the vertex and
-fragment stages (the compute stage); creation refuses a size that is not a multiple of 4 or
-exceeds `DeviceLimits::maxPushConstantsSize`, which Vulkan guarantees is at least 128.
+compute pipeline) declares how many bytes of push constants the pipeline's shaders read, from
+offset 0; creation refuses a size that is not a multiple of 4 or exceeds
+`DeviceLimits::maxPushConstantsSize`, which Vulkan guarantees is at least 128.
 `CommandBuffer::pushConstants(pipeline, data, bytes)` copies the bytes into the command buffer
 for the draws or dispatches recorded after it, inside or outside a rendering scope. They are
 the per-draw values a descriptor set would otherwise need rewriting or duplicating for: an
 index into a storage buffer of per-object or per-view records, say, so one set serves every
 draw of a pass (`test_pipeline.cpp`, `test_compute.cpp`).
 
-The range is part of the pipeline's layout, and Vulkan's layout compatibility counts it, so a
-caller keeps to two rules that nothing here checks. Pushed bytes stay valid for another
-pipeline only if it is of the same kind and declared the same size: a command buffer has one
-block, so a push for any other pipeline (a compute pipeline's for a graphics one, an external
-renderer's) can overwrite it, and the next draw or dispatch that reads it needs a push first.
-And a descriptor set bound through one pipeline stays bound for another only if, besides a
-matching descriptor layout, the two declared the same `pushConstantBytes`. A draw or dispatch
-whose shaders read bytes never pushed is invalid usage that only validation reports
-([ROUGH-EDGES.md](ROUGH-EDGES.md)).
+What a pipeline declares is what its pushes and draws are checked against, not what its
+Vulkan layout holds. Every pipeline layout declares the same range
+(`vulkan::Device::pushConstantRange`: the vertex, fragment and compute stages, offset 0, the
+device's whole limit), and every push names all of those stages. Vulkan counts the range in
+layout compatibility, so with one range on every layout two layouts differ only in their
+descriptor layout: a descriptor set bound through one pipeline stays bound for another
+whatever either declared, and the pushed bytes are one block a command buffer, read alike by
+whichever pipeline draws or dispatches next. The command buffer counts the bytes pushed since
+`begin()` and rejects a draw or dispatch whose pipeline declared more, so a shader whose block
+fits what its pipeline declared never reads constants that were not pushed
+([ROUGH-EDGES.md](ROUGH-EDGES.md) has what is not checked).
 
 ## Descriptor sets
 

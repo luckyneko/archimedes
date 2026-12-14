@@ -202,6 +202,15 @@ namespace acm::vulkan
 		return size_t(properties().limits.minUniformBufferOffsetAlignment);
 	}
 
+	VkPushConstantRange Device::pushConstantRange() const
+	{
+		const uint32_t limit = properties().limits.maxPushConstantsSize;
+		VkPushConstantRange range = {};
+		range.stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_COMPUTE_BIT;
+		range.size = limit - limit % 4; // a range's size is a multiple of 4
+		return range;
+	}
+
 	// -----------------------------------------------------------------------------
 	// Synchronization
 	// -----------------------------------------------------------------------------

@@ -138,6 +138,12 @@ never through a dependency chained across a stage no command between them uses: 
 valid Vulkan, but MoltenVK 1.4.1's fence-based barriers drop it
 ([docs/ROUGH-EDGES.md](docs/ROUGH-EDGES.md)).
 
+**Every pipeline layout declares the same push-constant range**
+(`vulkan::Device::pushConstantRange`), and every push names all of its stages. What a pipeline
+declares (`pushConstantBytes`) only bounds its pushes and gates its draws. Vulkan counts the
+range in layout compatibility, so a layout with a range of its own would stop a bound
+descriptor set and the pushed bytes carrying from one pipeline to the next.
+
 **Platform code** (`#ifdef _WIN32`, `<windows.h>`, `dlfcn.h`, `mach-o`) lives only in
 [src/Platform.cpp](src/Platform.cpp) (executable location, environment),
 [src/PlatformLibrary.cpp](src/PlatformLibrary.cpp) (dynamic libraries) and

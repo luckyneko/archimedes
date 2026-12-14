@@ -74,6 +74,11 @@ namespace acm::vulkan
 		VkSampleCountFlagBits sampleCount(acm::SampleCount requested) const;
 		acm::SampleCount maxSampleCount() const;
 		size_t minUniformBufferOffsetAlignment() const;
+		// The one push-constant range every pipeline layout of this device declares: all the
+		// stages a pipeline here can have, from offset 0, as many bytes as the device holds.
+		// Layouts with identical ranges stay compatible, so a bound descriptor set and the
+		// pushed bytes carry from one pipeline to the next whatever each declared it reads.
+		VkPushConstantRange pushConstantRange() const;
 
 		size_t memoryBlockCount() const { return m_allocator->blockCount(); }
 

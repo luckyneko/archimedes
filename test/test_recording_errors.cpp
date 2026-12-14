@@ -337,10 +337,37 @@ TEST_CASE("recording calls reject invalid arguments with a sticky error", "[acm]
 		requireRejected(s, cmd, true, "non-null", [&](acm::CommandBuffer& c)
 						{ c.pushConstants(drawing, nullptr, 20); });
 
+		// A draw or a dispatch is refused until every byte its pipeline declared has been
+		// pushed: none of them, then some. The count starts again at each begin().
+		requireRejected(s, cmd, true, "20 bytes of push constants and 0 have been pushed", [&](acm::CommandBuffer& c)
+						{
+							c.bindPipeline(drawing);
+							c.draw(6); });
+		requireRejected(s, cmd, true, "20 bytes of push constants and 8 have been pushed", [&](acm::CommandBuffer& c)
+						{
+							c.bindPipeline(drawing);
+							c.pushConstants(drawing, words, 8);
+							c.drawIndexed(6); });
+		requireRejected(s, cmd, false, "8 bytes of push constants and 4 have been pushed", [&](acm::CommandBuffer& c)
+						{
+							c.bindComputePipeline(pushing);
+							c.bindComputeDescriptorSet(pushing, s.computeSet);
+							c.pushConstants(pushing, words, 4);
+							c.dispatch(1); });
+
+		// Pushed in full, through either pipeline, they serve both.
 		REQUIRE_FALSE(cmd.begin());
 		REQUIRE_FALSE(cmd.pushConstants(pushing, words, 4));
 		REQUIRE_FALSE(cmd.pushConstants(pushing, words, 8));
+		REQUIRE_FALSE(cmd.bindComputePipeline(pushing));
+		REQUIRE_FALSE(cmd.bindComputeDescriptorSet(pushing, s.computeSet));
+		REQUIRE_FALSE(cmd.dispatch(1));
 		REQUIRE_FALSE(cmd.pushConstants(drawing, words, 20));
+		REQUIRE_FALSE(cmd.beginRendering(s.target));
+		cmd.setViewportAndScissor({kSize, kSize});
+		REQUIRE_FALSE(cmd.bindPipeline(drawing));
+		REQUIRE_FALSE(cmd.draw(6));
+		REQUIRE_FALSE(cmd.endRendering());
 		REQUIRE_FALSE(cmd.end());
 	}
 

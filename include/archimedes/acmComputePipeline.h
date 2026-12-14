@@ -23,7 +23,7 @@ namespace acm
 		// Bytes of push constants the compute shader reads, from offset 0
 		// (CommandBuffer::pushConstants): a multiple of 4, at most the device's
 		// DeviceLimits::maxPushConstantsSize, which is 128 or more on every device. 0
-		// declares none.
+		// declares none. A dispatch with the pipeline is rejected until that many are pushed.
 		uint32_t pushConstantBytes{0};
 	};
 

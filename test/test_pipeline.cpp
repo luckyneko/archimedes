@@ -137,6 +137,71 @@ TEST_CASE("push constants reach the vertex and fragment shaders of each draw aft
 	CHECK(rightGreen);
 }
 
+// Every pipeline layout declares the device's one push-constant range, so two layouts differ
+// only in their descriptor layout: a set bound through a pipeline that declared no push
+// constants is still bound for a pipeline that declared some.
+TEST_CASE("a descriptor set bound through one pipeline serves another that declared other push constants", "[acm][gpu]")
+{
+	acm::Instance instance = acmtest::createInstance();
+	acmtest::requireInstance(instance);
+	uint32_t queueIndex = 0;
+	const acm::DeviceInfo* gpu = acmtest::selectGraphicsDevice(instance, queueIndex);
+	acm::Device device = instance.createDevice(*gpu, queueIndex);
+	REQUIRE(device.valid());
+
+	constexpr uint32_t kSize = 32;
+	const acm::Extent2D extent{kSize, kSize};
+	acm::Texture color = device.createTexture(acm::Format::B8G8R8A8_Unorm, extent);
+	acm::RenderTarget target = device.createRenderTarget(color, acm::RenderTargetConfig{acm::RenderTargetFinish::CopySrc});
+	REQUIRE(target.valid());
+
+	acm::DescriptorSetLayout layout = device.createDescriptorSetLayout({{0, acm::DescriptorType::UniformBuffer, acm::ShaderStage::Fragment}});
+	REQUIRE(layout.valid());
+	const float green[4] = {0.0f, 1.0f, 0.0f, 1.0f};
+	acm::Buffer uniform = device.createBuffer(sizeof(green), acm::BufferUsage::Uniform);
+	REQUIRE_FALSE(uniform.write(green, sizeof(green)));
+	acm::DescriptorSet set = device.createDescriptorSet(layout);
+	REQUIRE(set.valid());
+	REQUIRE_FALSE(set.setBuffer(0, uniform));
+
+	// Both pipelines colour from the set. The plain one declares no push constants; the quad's
+	// vertex shader reads its left edge from the 20 bytes that one declares.
+	acm::PipelineConfig plainConfig;
+	plainConfig.descriptorLayout = layout;
+	acm::Pipeline plain = device.createPipeline(acm::PipelineShaders{device.createShader(acmtest::triangleVertSpirv()), device.createShader(acmtest::colorUniformFragSpirv())}, target, plainConfig);
+	REQUIRE(plain.valid());
+	acm::PipelineConfig quadConfig;
+	quadConfig.descriptorLayout = layout;
+	quadConfig.pushConstantBytes = 5 * sizeof(float);
+	acm::Pipeline quad = device.createPipeline(acm::PipelineShaders{device.createShader(acmtest::pushQuadVertSpirv()), device.createShader(acmtest::colorUniformFragSpirv())}, target, quadConfig);
+	REQUIRE(quad.valid());
+
+	acm::Buffer readback = device.createBuffer(size_t(kSize) * kSize * 4, acm::BufferUsage::TransferDst);
+	REQUIRE(readback.valid());
+	const float rightHalf[5] = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f}; // a colour nothing reads, then the left edge
+	REQUIRE_FALSE(device.submitSync([&](acm::CommandBuffer& cmd)
+									{
+										cmd.beginRendering(target);
+										cmd.setViewportAndScissor(extent);
+										cmd.bindDescriptorSet(plain, set);
+										cmd.bindPipeline(quad);
+										cmd.pushConstants(quad, rightHalf, sizeof(rightHalf));
+										cmd.draw(6);
+										cmd.endRendering();
+										cmd.copyTextureToBuffer(color, readback); }));
+
+	const auto* px = static_cast<const uint8_t*>(readback.map());
+	REQUIRE(px != nullptr);
+	const size_t row = size_t(kSize / 2) * kSize;
+	const uint8_t* left = px + (row + kSize / 4) * 4;	   // B, G, R, A
+	const uint8_t* right = px + (row + 3 * kSize / 4) * 4; // B, G, R, A
+	const bool leftClear = left[0] < 60 && left[1] < 60 && left[2] < 60;
+	const bool rightGreen = right[1] > 200 && right[2] < 60 && right[0] < 60;
+	readback.unmap();
+	CHECK(leftClear);
+	CHECK(rightGreen);
+}
+
 TEST_CASE("Pipeline is invalid when a shader is", "[acm][gpu]")
 {
 	acmtest::HeadlessStack s;

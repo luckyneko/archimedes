@@ -73,7 +73,7 @@ namespace acm
 		// Bytes of push constants the vertex and fragment shaders read, from offset 0
 		// (CommandBuffer::pushConstants): a multiple of 4, at most the device's
 		// DeviceLimits::maxPushConstantsSize, which is 128 or more on every device. 0
-		// declares none.
+		// declares none. A draw with the pipeline is rejected until that many are pushed.
 		uint32_t pushConstantBytes{0};
 	};
 
