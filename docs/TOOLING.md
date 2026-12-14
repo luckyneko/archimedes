@@ -186,7 +186,9 @@ through `acm_sanitize(<target>)`. Undefined behaviour aborts, so a test that hit
 - **Build matrix**: Linux Release, Linux Debug (Ubuntu 24.04), macOS Release (macOS 15) and
   Windows Release (Windows Server 2022, MSVC). Each builds the library alone, then the full
   graph, then runs `ctest`. The runners have no GPU, so the `[gpu]` tests run on the staged
-  CPU device. Every lane builds with warnings as errors, the top-level default.
+  CPU device. Every lane builds with warnings as errors, the top-level default, and with
+  `--parallel 4`: a bare `--parallel` becomes `make -j` with no limit, which starts every
+  compile at once and stalled the macOS runner for ten minutes and more.
 - **Linux validation**: fetches the prebuilt Khronos validation layer from the LunarG SDK
   release matching `ARCHIMEDES_VULKAN_SDK` (checked against a SHA-256 pinned in the workflow,
   which must be updated with the SDK pin; cached), configures with

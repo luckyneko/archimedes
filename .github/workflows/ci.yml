@@ -98,8 +98,11 @@ jobs:
           -DARCHIMEDES_BUILD_TESTING=OFF
           -DARCHIMEDES_BUILD_BENCHMARK=OFF
 
+      # --parallel is given a count everywhere: without one, CMake hands make a bare -j,
+      # which starts every compile at once (about 190 here). The macOS runner, with 3
+      # cores and 7 GB, then stalled for ten minutes and more before it linked anything.
       - name: Build library-only
-        run: cmake --build build-lib --parallel --config ${{ matrix.build_type }}
+        run: cmake --build build-lib --parallel 4 --config ${{ matrix.build_type }}
 
       - name: Configure full build
         run: >
@@ -108,7 +111,7 @@ jobs:
           -DARCHIMEDES_FORMAT=OFF
 
       - name: Build full graph
-        run: cmake --build build-full --parallel --config ${{ matrix.build_type }}
+        run: cmake --build build-full --parallel 4 --config ${{ matrix.build_type }}
 
       - name: Test
         run: ctest --test-dir build-full --output-on-failure -C ${{ matrix.build_type }}
@@ -202,7 +205,7 @@ jobs:
           -DARCHIMEDES_TEST_VALIDATION=REQUIRE
 
       - name: Build full graph
-        run: cmake --build build-validation --parallel
+        run: cmake --build build-validation --parallel 4
 
       - name: Test with validation required
         run: ctest --test-dir build-validation --output-on-failure
@@ -261,7 +264,7 @@ jobs:
           -DARCHIMEDES_SANITIZE=thread
 
       - name: Build
-        run: cmake --build build-tsan --parallel
+        run: cmake --build build-tsan --parallel 4
 
       # A race report makes the test process exit non-zero (TSan's exitcode 66), failing it.
       - name: Test on the CPU device
@@ -300,7 +303,7 @@ jobs:
           -DARCHIMEDES_SOURCE_DIR=${{ github.workspace }}
 
       - name: Build parent project
-        run: cmake --build build-subproject --parallel
+        run: cmake --build build-subproject --parallel 4
 
       - name: Run the parent's binary on the staged CPU driver
         run: |
