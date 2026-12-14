@@ -14,6 +14,7 @@
 #include "archimedes/acmResourceRef.h"
 #include "archimedes/acmTypes.h"
 
+#include <cstddef>
 #include <cstdint>
 
 namespace acm
@@ -81,7 +82,9 @@ namespace acm
 		// set's. The dynamic-offset overload is for a set with exactly one
 		// UniformBufferDynamic descriptor, the plain overload for a set with none. The offset
 		// must be a multiple of Device::minUniformBufferOffsetAlignment and, with the element
-		// size given to setDynamicBuffer, stay inside the buffer.
+		// size given to setDynamicBuffer, stay inside the buffer. The set stays bound for
+		// another pipeline only if that one has a matching descriptor layout and declared the
+		// same PipelineConfig::pushConstantBytes: bind it again through one that differs.
 		acm::Error bindDescriptorSet(const acm::Pipeline& pipeline, const acm::DescriptorSet& set);
 		acm::Error bindDescriptorSet(const acm::Pipeline& pipeline, const acm::DescriptorSet& set, uint32_t dynamicOffset);
 		acm::Error draw(uint32_t vertexCount, uint32_t instanceCount = 1, uint32_t firstVertex = 0, uint32_t firstInstance = 0);
@@ -103,7 +106,9 @@ namespace acm
 		// pre-pass before dynamic rendering begins. dispatch needs a bound compute
 		// pipeline. bindComputeDescriptorSet needs a pipeline built with a descriptor layout
 		// and a set allocated from that layout or one with identical bindings; a compute
-		// descriptor set takes no dynamic offset.
+		// descriptor set takes no dynamic offset. As for a graphics pipeline, the set stays
+		// bound for another compute pipeline only if that one declared the same
+		// ComputePipelineConfig::pushConstantBytes.
 		acm::Error bindComputePipeline(const acm::ComputePipeline& pipeline);
 		acm::Error bindComputeDescriptorSet(const acm::ComputePipeline& pipeline, const acm::DescriptorSet& set);
 		acm::Error dispatch(uint32_t groupsX, uint32_t groupsY = 1, uint32_t groupsZ = 1);
@@ -114,10 +119,17 @@ namespace acm
 		// pipeline), from offset 0, for the draws or dispatches recorded after it. `bytes`
 		// is a non-zero multiple of 4, at most what the pipeline declared; the bytes are
 		// copied into the command buffer, so `data` need not outlive the call. Inside or
-		// outside a rendering scope. Push again after binding a pipeline that declared a
-		// different size: what a pipeline reads before its first push is undefined.
-		acm::Error pushConstants(const acm::Pipeline& pipeline, const void* data, uint32_t bytes);
-		acm::Error pushConstants(const acm::ComputePipeline& pipeline, const void* data, uint32_t bytes);
+		// outside a rendering scope.
+		// The pushed bytes belong to the command buffer, not to the pipeline: there is one
+		// block, and a push for one pipeline can overwrite what another reads. They stay
+		// valid for another pipeline only if it is of the same kind (graphics or compute)
+		// and declared the same size. After a push for any other pipeline, an external
+		// renderer's through acm::interop included, push again before the next draw or
+		// dispatch that reads them. Nothing here checks that a pipeline's constants were
+		// pushed before it draws: reading bytes never pushed is invalid Vulkan usage, which
+		// only validation reports.
+		acm::Error pushConstants(const acm::Pipeline& pipeline, const void* data, size_t bytes);
+		acm::Error pushConstants(const acm::ComputePipeline& pipeline, const void* data, size_t bytes);
 
 		// Synchronization
 		// Barriers are recorded outside a rendering scope.

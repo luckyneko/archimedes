@@ -61,12 +61,20 @@ order, is in [WORK.md](../WORK.md). Remove an entry in the change that fixes it.
 - **Device features are a curated bool set** (`fillModeNonSolid`, `wideLines`,
   `samplerAnisotropy`, `sampleRateShading`, `fragmentStoresAndAtomics`), and **device limits a
   curated, reported set** (`DeviceLimits`: the 2D image side, the framebuffer and viewport
-  extents, the uniform and storage buffer ranges, the compute group count). A limit cannot be
-  required at device creation, and an extension cannot be asked for; either may want an enum or
-  request model once it becomes part of negotiation. Shader-dependent features are not checked
-  against the SPIR-V: a fragment shader that writes storage without `fragmentStoresAndAtomics`,
-  or a vertex shader that does (there is no `vertexPipelineStoresAndAtomics`), is caught only
-  by validation.
+  extents, the uniform and storage buffer ranges, the compute group count, the push-constant
+  size). A limit cannot be required at device creation, and an extension cannot be asked for;
+  either may want an enum or request model once it becomes part of negotiation.
+  Shader-dependent features are not checked against the SPIR-V: a fragment shader that writes
+  storage without `fragmentStoresAndAtomics`, or a vertex shader that does (there is no
+  `vertexPipelineStoresAndAtomics`), is caught only by validation.
+- **Push constants are one range a pipeline, checked only for size.** A pipeline declares a
+  byte count from offset 0 for its vertex and fragment stages together (or its compute
+  stage): there are no per-stage ranges and no push at an offset. The count is not checked
+  against the shaders' push-constant block, so a block larger than it, or one in a pipeline
+  that declared none, is caught only by validation; so is a draw or dispatch that reads bytes
+  never pushed. And because the range is part of the pipeline layout, pushed bytes and a bound
+  descriptor set carry over to another pipeline only if it declared the same count (and, for
+  the bytes, is of the same kind); a caller pushes and binds again otherwise.
 - **Depth is shallow.** The format is always `D32_Sfloat` (no stencil, no capability query
   or fallback), `DepthState` covers only test, write and compare, and the depth buffer is
   cleared and discarded (`storeOp` `DONT_CARE`), so it cannot be sampled or read back.

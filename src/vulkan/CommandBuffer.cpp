@@ -419,7 +419,7 @@ namespace acm::vulkan
 	// Push constants
 	// -----------------------------------------------------------------------------
 
-	acm::Error CommandBuffer::pushConstants(const Pipeline* pipeline, const void* data, uint32_t bytes)
+	acm::Error CommandBuffer::pushConstants(const Pipeline* pipeline, const void* data, size_t bytes)
 	{
 		constexpr const char* call = "pushConstants";
 		if (acm::Error error = requireRecording(call))
@@ -430,11 +430,11 @@ namespace acm::vulkan
 			return fail(callError(call, "pipeline is owned by another device"));
 		if (acm::Error error = pushConstantsError(data, bytes, pipeline->pushConstantBytes()))
 			return fail(std::move(error));
-		vkCmdPushConstants(m_commandBuffer, pipeline->vkLayout(), VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, bytes, data);
+		vkCmdPushConstants(m_commandBuffer, pipeline->vkLayout(), VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, uint32_t(bytes), data);
 		return {};
 	}
 
-	acm::Error CommandBuffer::pushConstants(const ComputePipeline* pipeline, const void* data, uint32_t bytes)
+	acm::Error CommandBuffer::pushConstants(const ComputePipeline* pipeline, const void* data, size_t bytes)
 	{
 		constexpr const char* call = "pushConstants";
 		if (acm::Error error = requireRecording(call))
@@ -445,7 +445,7 @@ namespace acm::vulkan
 			return fail(callError(call, "compute pipeline is owned by another device"));
 		if (acm::Error error = pushConstantsError(data, bytes, pipeline->pushConstantBytes()))
 			return fail(std::move(error));
-		vkCmdPushConstants(m_commandBuffer, pipeline->vkLayout(), VK_SHADER_STAGE_COMPUTE_BIT, 0, bytes, data);
+		vkCmdPushConstants(m_commandBuffer, pipeline->vkLayout(), VK_SHADER_STAGE_COMPUTE_BIT, 0, uint32_t(bytes), data);
 		return {};
 	}
 
@@ -521,7 +521,7 @@ namespace acm::vulkan
 		return acm::Error(std::string(call) + ": a BufferUsage::" + bufferUsageName(buffer.usage()) + " buffer cannot be used as " + needs);
 	}
 
-	acm::Error CommandBuffer::pushConstantsError(const void* data, uint32_t bytes, uint32_t declared)
+	acm::Error CommandBuffer::pushConstantsError(const void* data, size_t bytes, uint32_t declared)
 	{
 		if (declared == 0)
 			return callError("pushConstants", "the pipeline was created without push constants");

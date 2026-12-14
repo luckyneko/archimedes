@@ -527,6 +527,16 @@ the per-draw values a descriptor set would otherwise need rewriting or duplicati
 index into a storage buffer of per-object or per-view records, say, so one set serves every
 draw of a pass (`test_pipeline.cpp`, `test_compute.cpp`).
 
+The range is part of the pipeline's layout, and Vulkan's layout compatibility counts it, so a
+caller keeps to two rules that nothing here checks. Pushed bytes stay valid for another
+pipeline only if it is of the same kind and declared the same size: a command buffer has one
+block, so a push for any other pipeline (a compute pipeline's for a graphics one, an external
+renderer's) can overwrite it, and the next draw or dispatch that reads it needs a push first.
+And a descriptor set bound through one pipeline stays bound for another only if, besides a
+matching descriptor layout, the two declared the same `pushConstantBytes`. A draw or dispatch
+whose shaders read bytes never pushed is invalid usage that only validation reports
+([ROUGH-EDGES.md](ROUGH-EDGES.md)).
+
 ## Descriptor sets
 
 A `DescriptorSetLayout` is a list of `DescriptorBinding`s: binding index, `DescriptorType`

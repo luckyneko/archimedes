@@ -199,14 +199,14 @@ namespace acm
 	// Push constants
 	// -----------------------------------------------------------------------------
 
-	Error CommandBuffer::pushConstants(const Pipeline& pipeline, const void* data, uint32_t bytes)
+	Error CommandBuffer::pushConstants(const Pipeline& pipeline, const void* data, size_t bytes)
 	{
 		if (auto* resource = m_resource.access())
 			return resource->pushConstants(pipeline.backend(), data, bytes);
 		return invalid("pushConstants");
 	}
 
-	Error CommandBuffer::pushConstants(const ComputePipeline& pipeline, const void* data, uint32_t bytes)
+	Error CommandBuffer::pushConstants(const ComputePipeline& pipeline, const void* data, size_t bytes)
 	{
 		if (auto* resource = m_resource.access())
 			return resource->pushConstants(pipeline.backend(), data, bytes);

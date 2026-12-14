@@ -301,7 +301,7 @@ TEST_CASE("recording calls reject invalid arguments with a sticky error", "[acm]
 	SECTION("push constants")
 	{
 		// A pipeline that declared none takes none, inside a rendering scope or out of one.
-		const uint32_t words[4] = {1, 2, 3, 4};
+		const uint32_t words[6] = {1, 2, 3, 4, 5, 6};
 		requireRejected(s, cmd, true, "without push constants", [&](acm::CommandBuffer& c)
 						{ c.pushConstants(s.pipeline, words, 4); });
 		requireRejected(s, cmd, false, "without push constants", [&](acm::CommandBuffer& c)
@@ -324,9 +324,23 @@ TEST_CASE("recording calls reject invalid arguments with a sticky error", "[acm]
 						{ c.pushConstants(pushing, words, 0); });
 		requireRejected(s, cmd, false, "non-null", [&](acm::CommandBuffer& c)
 						{ c.pushConstants(pushing, nullptr, 8); });
+
+		// A graphics pipeline's pushes are held to what it declared in the same way.
+		acm::PipelineConfig drawingConfig;
+		drawingConfig.pushConstantBytes = 20;
+		acm::Pipeline drawing = device.createPipeline(acm::PipelineShaders{device.createShader(acmtest::pushQuadVertSpirv()), device.createShader(acmtest::pushColourFragSpirv())}, s.target, drawingConfig);
+		REQUIRE(drawing.valid());
+		requireRejected(s, cmd, true, "exceed the 20", [&](acm::CommandBuffer& c)
+						{ c.pushConstants(drawing, words, 24); });
+		requireRejected(s, cmd, true, "multiple of 4", [&](acm::CommandBuffer& c)
+						{ c.pushConstants(drawing, words, 10); });
+		requireRejected(s, cmd, true, "non-null", [&](acm::CommandBuffer& c)
+						{ c.pushConstants(drawing, nullptr, 20); });
+
 		REQUIRE_FALSE(cmd.begin());
 		REQUIRE_FALSE(cmd.pushConstants(pushing, words, 4));
 		REQUIRE_FALSE(cmd.pushConstants(pushing, words, 8));
+		REQUIRE_FALSE(cmd.pushConstants(drawing, words, 20));
 		REQUIRE_FALSE(cmd.end());
 	}
 
@@ -422,6 +436,11 @@ TEST_CASE("recording rejects resources owned by another device", "[acm][gpu]")
 					{ c.bindComputePipeline(o.compute); });
 	requireRejected(s, cmd, false, "another device", [&](acm::CommandBuffer& c)
 					{ c.bindComputeDescriptorSet(s.compute, o.computeSet); });
+	const uint32_t words[2] = {1, 2};
+	requireRejected(s, cmd, true, "another device", [&](acm::CommandBuffer& c)
+					{ c.pushConstants(o.pipeline, words, sizeof(words)); });
+	requireRejected(s, cmd, false, "another device", [&](acm::CommandBuffer& c)
+					{ c.pushConstants(o.compute, words, sizeof(words)); });
 
 	requireCleanRedFrame(device, s, cmd);
 }
