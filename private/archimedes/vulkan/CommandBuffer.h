@@ -33,9 +33,10 @@ namespace acm::vulkan
 	//
 	// Recording state lives here, shared by every public wrapper copy: whether the buffer
 	// is recording, the open rendering scope, the bound pipelines, how much of the
-	// push-constant block has been written, and the sticky recording error. A recording call that rejects its input records nothing and returns an error;
-	// the first such error since begin() is kept (first error wins) and reported by
-	// recordingError() until the next begin(). Recording is caller-synchronized.
+	// push-constant block has been written, and the sticky recording error. A recording
+	// call that rejects its input records nothing and returns an error; the first such
+	// error since begin() is kept (first error wins) and reported by recordingError() until
+	// the next begin(). Recording is caller-synchronized.
 	class CommandBuffer
 	{
 	public:
