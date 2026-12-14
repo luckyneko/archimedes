@@ -375,6 +375,7 @@ namespace acm::vulkan
 			device.limits.maxUniformBufferRange = limits.maxUniformBufferRange;
 			device.limits.maxStorageBufferRange = limits.maxStorageBufferRange;
 			device.limits.maxComputeWorkGroupCount = {limits.maxComputeWorkGroupCount[0], limits.maxComputeWorkGroupCount[1], limits.maxComputeWorkGroupCount[2]};
+			device.limits.maxPushConstantsSize = limits.maxPushConstantsSize;
 
 			uint32_t queueFamilyCount = 0;
 			vkGetPhysicalDeviceQueueFamilyProperties2(physicalDevice, &queueFamilyCount, nullptr);

@@ -74,6 +74,11 @@ namespace acm::vulkan
 		VkSampleCountFlagBits sampleCount(acm::SampleCount requested) const;
 		acm::SampleCount maxSampleCount() const;
 		size_t minUniformBufferOffsetAlignment() const;
+		// The one push-constant range every pipeline layout of this device declares: all the
+		// stages a pipeline here can have, from offset 0, as many bytes as the device holds.
+		// Layouts with identical ranges stay compatible, so a bound descriptor set and the
+		// pushed bytes carry from one pipeline to the next whatever each declared it reads.
+		VkPushConstantRange pushConstantRange() const;
 
 		size_t memoryBlockCount() const { return m_allocator->blockCount(); }
 
@@ -122,7 +127,7 @@ namespace acm::vulkan
 		acm::DescriptorSetLayout createDescriptorSetLayout(const std::vector<acm::DescriptorBinding>& bindings);
 		acm::DescriptorSet createDescriptorSet(const acm::DescriptorSetLayout& layout);
 		acm::Pipeline createPipeline(const acm::PipelineShaders& shaders, const acm::RenderTarget& target, const acm::PipelineConfig& config);
-		acm::ComputePipeline createComputePipeline(const acm::Shader& compute, const acm::DescriptorSetLayout& layout);
+		acm::ComputePipeline createComputePipeline(const acm::Shader& compute, const acm::DescriptorSetLayout& layout, const acm::ComputePipelineConfig& config);
 		acm::RenderTarget createRenderTarget(VkImage image, acm::Format format, acm::Extent2D extent, bool depth, acm::SampleCount samples);
 		acm::RenderTarget createRenderTarget(const acm::Texture& texture, const acm::RenderTargetConfig& config);
 		// Ends a swapchain image's target before its swapchain is destroyed, once the device

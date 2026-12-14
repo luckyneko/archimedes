@@ -70,6 +70,11 @@ namespace acm
 		// sampleRateShading feature (without it, it is ignored and a warning is logged at
 		// creation) and has no effect on a single-sampled target.
 		float minSampleShading{0.0f};
+		// Bytes of push constants the vertex and fragment shaders read, from offset 0
+		// (CommandBuffer::pushConstants): a multiple of 4, at most the device's
+		// DeviceLimits::maxPushConstantsSize, which is 128 or more on every device. 0
+		// declares none. A draw with the pipeline is rejected until that many are pushed.
+		uint32_t pushConstantBytes{0};
 	};
 
 	class Pipeline

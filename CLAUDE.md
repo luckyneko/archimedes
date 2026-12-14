@@ -15,7 +15,7 @@ compute run without a GPU driver or on the CPU by choice
 loop that survives resizes and runs on several threads, offscreen render-to-texture
 (finished for a later draw, a compute read or a copy), textures (upload, mipmaps,
 storage), buffers, descriptor sets (uniform, dynamic uniform, storage, sampled images,
-arrays), depth, MSAA, configurable pipeline state, compute, a pooling memory allocator,
+arrays), push constants, depth, MSAA, configurable pipeline state, compute, a pooling memory allocator,
 error-returning recording and descriptor calls, and per-instance log handlers with Vulkan
 validation in the tests and CI.
 
@@ -137,6 +137,12 @@ use the image. Order work with one barrier from its producer's stage to its cons
 never through a dependency chained across a stage no command between them uses: that is
 valid Vulkan, but MoltenVK 1.4.1's fence-based barriers drop it
 ([docs/ROUGH-EDGES.md](docs/ROUGH-EDGES.md)).
+
+**Every pipeline layout declares the same push-constant range**
+(`vulkan::Device::pushConstantRange`), and every push names all of its stages. What a pipeline
+declares (`pushConstantBytes`) only bounds its pushes and gates its draws. Vulkan counts the
+range in layout compatibility, so a layout with a range of its own would stop a bound
+descriptor set and the pushed bytes carrying from one pipeline to the next.
 
 **Platform code** (`#ifdef _WIN32`, `<windows.h>`, `dlfcn.h`, `mach-o`) lives only in
 [src/Platform.cpp](src/Platform.cpp) (executable location, environment),

@@ -61,12 +61,18 @@ order, is in [WORK.md](../WORK.md). Remove an entry in the change that fixes it.
 - **Device features are a curated bool set** (`fillModeNonSolid`, `wideLines`,
   `samplerAnisotropy`, `sampleRateShading`, `fragmentStoresAndAtomics`), and **device limits a
   curated, reported set** (`DeviceLimits`: the 2D image side, the framebuffer and viewport
-  extents, the uniform and storage buffer ranges, the compute group count). A limit cannot be
-  required at device creation, and an extension cannot be asked for; either may want an enum or
-  request model once it becomes part of negotiation. Shader-dependent features are not checked
-  against the SPIR-V: a fragment shader that writes storage without `fragmentStoresAndAtomics`,
-  or a vertex shader that does (there is no `vertexPipelineStoresAndAtomics`), is caught only
-  by validation.
+  extents, the uniform and storage buffer ranges, the compute group count, the push-constant
+  size). A limit cannot be required at device creation, and an extension cannot be asked for;
+  either may want an enum or request model once it becomes part of negotiation.
+  Shader-dependent features are not checked against the SPIR-V: a fragment shader that writes
+  storage without `fragmentStoresAndAtomics`, or a vertex shader that does (there is no
+  `vertexPipelineStoresAndAtomics`), is caught only by validation.
+- **Push constants are one block from offset 0, checked only for size.** Every pipeline and
+  stage shares it: there are no per-stage ranges and no push at an offset, so a push for one
+  pipeline replaces what another reads there. The count a pipeline declares is not checked
+  against its shaders' push-constant block: a shader that reads past it reads what another
+  push left there, or bytes never pushed, which only validation reports. A push an external
+  renderer records through `acm::interop` is not seen, and neither is what it overwrites.
 - **Depth is shallow.** The format is always `D32_Sfloat` (no stencil, no capability query
   or fallback), `DepthState` covers only test, write and compare, and the depth buffer is
   cleared and discarded (`storeOp` `DONT_CARE`), so it cannot be sampled or read back.

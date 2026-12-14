@@ -75,6 +75,141 @@ TEST_CASE("a compute shader fills a storage buffer", "[acm][gpu]")
 	REQUIRE(allCorrect);
 }
 
+// Each dispatch reads the push constants recorded before it: two dispatches of one pipeline,
+// a push before each, write two runs, each from its own push.
+TEST_CASE("push constants reach each dispatch recorded after them", "[acm][gpu]")
+{
+	acm::Instance instance = acmtest::createInstance();
+	acmtest::requireInstance(instance);
+	uint32_t queueIndex = 0;
+	const acm::DeviceInfo* gpu = acmtest::selectGraphicsDevice(instance, queueIndex);
+	acm::Device device = instance.createDevice(*gpu, queueIndex);
+	REQUIRE(device.valid());
+
+	constexpr uint32_t kRun = 64;
+	acm::Buffer storage = device.createBuffer(2 * kRun * sizeof(uint32_t), acm::BufferUsage::Storage);
+	REQUIRE(storage.valid());
+	std::vector<uint32_t> zeros(2 * kRun, 0);
+	REQUIRE_FALSE(storage.write(zeros.data(), zeros.size() * sizeof(uint32_t)));
+	acm::DescriptorSetLayout layout = device.createDescriptorSetLayout({
+		{0, acm::DescriptorType::StorageBuffer, acm::ShaderStage::Compute},
+	});
+	acm::DescriptorSet descriptors = device.createDescriptorSet(layout);
+	REQUIRE(descriptors.valid());
+	REQUIRE_FALSE(descriptors.setBuffer(0, storage));
+
+	acm::Shader shader = device.createShader(acmtest::pushFillSpirv());
+	acm::ComputePipelineConfig config;
+	config.pushConstantBytes = 2 * sizeof(uint32_t);
+	acm::ComputePipeline pipeline = device.createComputePipeline(shader, layout, config);
+	REQUIRE(pipeline.valid());
+
+	// What a device cannot hold, or a part of a word, is refused when the pipeline is made.
+	acm::ComputePipelineConfig tooMany;
+	tooMany.pushConstantBytes = device.deviceInfo().limits.maxPushConstantsSize + 4;
+	acm::ComputePipeline refused = device.createComputePipeline(shader, layout, tooMany);
+	REQUIRE_FALSE(refused.valid());
+	CHECK_THAT(refused.error().message(), Catch::Matchers::ContainsSubstring("maxPushConstantsSize"));
+	acm::ComputePipelineConfig partWord;
+	partWord.pushConstantBytes = 6;
+	REQUIRE_FALSE(device.createComputePipeline(shader, layout, partWord).valid());
+
+	const uint32_t first[2] = {0, 1000};
+	const uint32_t second[2] = {kRun, 5000};
+	REQUIRE_FALSE(device.submitSync([&](acm::CommandBuffer& cmd)
+									{
+										cmd.bindComputePipeline(pipeline);
+										cmd.bindComputeDescriptorSet(pipeline, descriptors);
+										cmd.pushConstants(pipeline, first, sizeof(first));
+										cmd.dispatch(1);
+										cmd.pushConstants(pipeline, second, sizeof(second));
+										cmd.dispatch(1); }));
+
+	const auto* values = static_cast<const uint32_t*>(storage.map());
+	REQUIRE(values != nullptr);
+	size_t wrong = 0;
+	for (uint32_t i = 0; i < kRun; ++i)
+	{
+		wrong += values[i] != 1000 + i;
+		wrong += values[kRun + i] != 5000 + i;
+	}
+	storage.unmap();
+	CHECK(wrong == 0);
+}
+
+// The push constants are one block a command buffer, whichever pipeline they are pushed
+// through: a compute push over the first two words of what a graphics pipeline reads
+// recolours the draw that follows, on every device alike.
+TEST_CASE("push constants are one block shared by graphics and compute pipelines", "[acm][gpu]")
+{
+	acm::Instance instance = acmtest::createInstance();
+	acmtest::requireInstance(instance);
+	uint32_t queueIndex = 0;
+	const acm::DeviceInfo* gpu = acmtest::selectGraphicsDevice(instance, queueIndex);
+	acm::Device device = instance.createDevice(*gpu, queueIndex);
+	REQUIRE(device.valid());
+
+	constexpr uint32_t kSize = 32;
+	const acm::Extent2D extent{kSize, kSize};
+	acm::Texture color = device.createTexture(acm::Format::B8G8R8A8_Unorm, extent);
+	acm::RenderTarget target = device.createRenderTarget(color, acm::RenderTargetConfig{acm::RenderTargetFinish::CopySrc});
+	REQUIRE(target.valid());
+	acm::PipelineConfig drawConfig;
+	drawConfig.pushConstantBytes = 5 * sizeof(float); // a vec4 colour, then the quad's left edge
+	acm::Pipeline graphics = device.createPipeline(acm::PipelineShaders{device.createShader(acmtest::pushQuadVertSpirv()), device.createShader(acmtest::pushColourFragSpirv())}, target, drawConfig);
+	REQUIRE(graphics.valid());
+
+	constexpr uint32_t kRun = 64;
+	acm::Buffer storage = device.createBuffer(kRun * sizeof(uint32_t), acm::BufferUsage::Storage);
+	REQUIRE(storage.valid());
+	acm::DescriptorSetLayout layout = device.createDescriptorSetLayout({
+		{0, acm::DescriptorType::StorageBuffer, acm::ShaderStage::Compute},
+	});
+	acm::DescriptorSet descriptors = device.createDescriptorSet(layout);
+	REQUIRE(descriptors.valid());
+	REQUIRE_FALSE(descriptors.setBuffer(0, storage));
+	acm::ComputePipelineConfig fillConfig;
+	fillConfig.pushConstantBytes = 2 * sizeof(uint32_t);
+	acm::ComputePipeline compute = device.createComputePipeline(device.createShader(acmtest::pushFillSpirv()), layout, fillConfig);
+	REQUIRE(compute.valid());
+
+	// Red over the left half, pushed through the graphics pipeline. The fill's {first, base},
+	// pushed through the compute pipeline, then lands on the colour's red and green: as floats
+	// 0 is 0.0 and 0x3f800000 is 1.0, so the draw is green.
+	acm::Buffer readback = device.createBuffer(size_t(kSize) * kSize * 4, acm::BufferUsage::TransferDst);
+	REQUIRE(readback.valid());
+	const float red[5] = {1.0f, 0.0f, 0.0f, 1.0f, -1.0f};
+	const uint32_t fill[2] = {0, 0x3f800000};
+	REQUIRE_FALSE(device.submitSync([&](acm::CommandBuffer& cmd)
+									{
+										cmd.pushConstants(graphics, red, sizeof(red));
+										cmd.bindComputePipeline(compute);
+										cmd.bindComputeDescriptorSet(compute, descriptors);
+										cmd.pushConstants(compute, fill, sizeof(fill));
+										cmd.dispatch(1);
+										cmd.beginRendering(target);
+										cmd.setViewportAndScissor(extent);
+										cmd.bindPipeline(graphics);
+										cmd.draw(6);
+										cmd.endRendering();
+										cmd.copyTextureToBuffer(color, readback); }));
+
+	const auto* values = static_cast<const uint32_t*>(storage.map());
+	REQUIRE(values != nullptr);
+	size_t wrong = 0;
+	for (uint32_t i = 0; i < kRun; ++i)
+		wrong += values[i] != fill[1] + i;
+	storage.unmap();
+	CHECK(wrong == 0);
+
+	const auto* px = static_cast<const uint8_t*>(readback.map());
+	REQUIRE(px != nullptr);
+	const uint8_t* left = px + (size_t(kSize / 2) * kSize + kSize / 4) * 4; // B, G, R, A
+	const bool leftGreen = left[1] > 200 && left[2] < 60 && left[0] < 60;
+	readback.unmap();
+	CHECK(leftGreen);
+}
+
 TEST_CASE("a barrier feeds compute output into a graphics read in one command buffer", "[acm][gpu]")
 {
 	acm::Instance instance = acmtest::createInstance();

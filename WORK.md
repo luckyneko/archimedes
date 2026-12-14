@@ -219,6 +219,12 @@ under real memory pressure this renderer doesn't generate. **Don't build specula
 - **Dynamic uniform buffers** — `DescriptorType::UniformBufferDynamic`,
   `DescriptorSet::setDynamicBuffer`, `CommandBuffer::bindDescriptorSet(.., dynamicOffset)`,
   `Device::minUniformBufferOffsetAlignment()`. Proved by `test_dynamic_uniform.cpp`.
+- **Push constants** — `PipelineConfig::pushConstantBytes`, `ComputePipelineConfig`,
+  `CommandBuffer::pushConstants` for a graphics or a compute pipeline, and
+  `DeviceLimits::maxPushConstantsSize`. Asked for by lain's renderer, which records a capture's
+  tiles into one command buffer with one descriptor set a material, pushing a view and an object
+  index a draw and a tile index a dispatch. Proved by `test_pipeline.cpp`, `test_compute.cpp`,
+  `test_recording_errors.cpp` and `test_device.cpp`.
 - **Sampled images** — `DescriptorType::SampledImage`, `DescriptorSet::setSampledImage` and
   `acm::interop::descriptorSet`, so an external renderer (lain's ImGui GUI) can bind a
   descriptor Archimedes owns and defers destroying. Proved by `test_descriptors.cpp`.
