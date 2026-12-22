@@ -99,8 +99,9 @@ suppressions.
 
 **MoltenVK without a residency set.** MoltenVK 1.4.1 keeps one Metal compute encoder across
 pipeline barriers where it has no residency set (before macOS 15, or a GPU below family Apple6),
-and starts a new one at each barrier where it has. Only the first shows the lost descriptor set of
-[ROUGH-EDGES.md](ROUGH-EDGES.md), and no `MVK_CONFIG` setting selects it. To run the suite that way
+and starts a new one at each barrier where it has. `fillBuffer` records barriers of its own, so the
+suite can show the lost descriptor set of [ROUGH-EDGES.md](ROUGH-EDGES.md) only in the first case,
+which no `MVK_CONFIG` setting selects. To run the suite that way
 on a newer Mac, insert (`DYLD_INSERT_LIBRARIES`) a small library that replaces the Metal device
 class's `newResidencySetWithDescriptor:error:` with one that returns nil.
 

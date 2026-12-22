@@ -32,14 +32,17 @@ order, is in [WORK.md](../WORK.md). Remove an entry in the change that fixes it.
   index 0 (`MVKCmdFillBuffer::encode`, `MVKCmdTransfer.mm`). With Metal argument buffers, its
   default, that is also where descriptor set 0 goes, and `bindMetalResources`
   (`MVKCommandEncoderState.mm`) binds a set again only if `exists.descriptorSetData` lacks it,
-  which the fill does not clear. A dispatch in the same Metal encoder then reads the filled
-  buffer as its argument buffer, and none of its writes land. A pipeline barrier starts a new
-  encoder, which hides this, only where MoltenVK has a residency set
-  (`MVKCmdPipelineBarrier::encode`): macOS 15 and a GPU of family Apple6 or later
-  (`MVKDevice.mm`). `fillBuffer` therefore binds the compute set again after its fill, which
-  is valid Vulkan and changes nothing elsewhere. Upstream's `main` still had the fault on
-  2026-12-22. Code that records its own `vkCmdFillBuffer` through `acm::interop::commandBuffer`
-  has to do the same.
+  which the fill does not clear. If a dispatch before the fill bound the set in the same Metal
+  encoder, one after it reads the filled buffer as its argument buffer, and none of its writes
+  land. With no barrier between them this happens on any Mac, even filling a buffer the shader
+  never uses. A pipeline barrier on either side of the fill hides it, by starting a new encoder,
+  only where MoltenVK has a residency set (`MVKCmdPipelineBarrier::encode`): macOS 15 and a GPU of
+  family Apple6 or later (`MVKDevice.mm`). `fillBuffer` therefore binds the compute set again
+  after its fill, which is valid Vulkan and changes nothing elsewhere. Code that records its own
+  `vkCmdFillBuffer` through `acm::interop::commandBuffer` has to do the same. Upstream, it is
+  [issue 2872](https://github.com/KhronosGroup/MoltenVK/issues/2872), whose fix,
+  [pull request 2873](https://github.com/KhronosGroup/MoltenVK/pull/2873), was approved but not
+  merged on 2026-12-22.
 
 ## Resources
 
