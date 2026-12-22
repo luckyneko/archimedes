@@ -48,6 +48,7 @@ namespace acm::vulkan
 	struct FrameSubmitResult
 	{
 		bool submitted{false};
+		bool commandsSubmitted{false}; // whether that was the frame's own commands, not an empty submission
 		uint64_t serial{0};
 		bool needsRecreate{false};
 	};
@@ -100,8 +101,14 @@ namespace acm::vulkan
 		// serial submitted before the wait and returns that serial. Other threads may keep
 		// submitting once the wait returns, so later collection must not go past it.
 		uint64_t waitIdle();
-		// Never call with the queue mutex held: payload destructors run here, and some of
-		// them (a SwapChain's) wait the device idle.
+		// The wait alone. What a payload destructor that needs an idle device calls, since it
+		// may be running inside a collection, which must not start another.
+		uint64_t waitWithoutCollecting();
+		// Destroys what was released before a submission up to `completedSerial`, and what that
+		// lets go of in turn, to the end of the chain, unless something was submitted since: a
+		// resource waits for every submission made before its own last release. Never call with
+		// the queue mutex held: payload destructors run here, and some of them (a SwapChain's)
+		// wait the device idle.
 		void collectGarbage(uint64_t completedSerial);
 
 		// Native access
@@ -159,10 +166,15 @@ namespace acm::vulkan
 					   { m_deferredDestroy.enqueue(m_lastSubmittedSerial.load(std::memory_order_relaxed), std::move(resource)); });
 		}
 		template <typename T>
-		void collectResourcePool(acm::ResourcePool<T>& pool)
+		void collectResourcePool(acm::ResourcePool<T>& pool, uint64_t completedSerial)
 		{
-			pool.collectGarbage([this](T&& resource)
-								{ m_deferredDestroy.enqueue(m_lastSubmittedSerial.load(std::memory_order_relaxed), std::move(resource)); });
+			bool swept = false;
+			pool.collectGarbage([this, &swept](T&& resource)
+								{
+									m_deferredDestroy.enqueue(m_lastSubmittedSerial.load(std::memory_order_relaxed), std::move(resource));
+									swept = true; });
+			if (swept)
+				m_deferredDestroy.collect(completedSerial);
 		}
 
 		acm::vulkan::Instance* m_instance{nullptr};

@@ -54,7 +54,7 @@ descriptors, ...) run anywhere with a graphics queue.
 
 | Area | Files |
 |---|---|
-| Handles, pools, deferred destruction | `test_handles.cpp`, `test_resource_pool.cpp` (including a bounded concurrent stress test), `test_deferred_destroy_queue.cpp` |
+| Handles, pools, deferred destruction | `test_handles.cpp`, `test_resource_pool.cpp` (including a bounded concurrent stress test), `test_deferred_destroy_queue.cpp`, `test_retain_list.cpp`, `test_collection.cpp` (one collection frees a dropped chain, and nothing a later submission may use) |
 | Instance, device, surface, swapchain | `test_instance.cpp`, `test_device.cpp` (feature config, limits, invalid/moved/reset devices), `test_surface.cpp`, `test_swapchain.cpp` |
 | CPU device | `test_cpu_device.cpp`: preference presets, the thread cap, direct loading with every loader-found driver hidden (what an elevated Windows process sees), `cpuDriver` off, ranking, and one compute shader giving identical results on a hardware device and the CPU device |
 | Frame loop | `test_renderer.cpp` (frames, a recording error that is returned while rendering continues, a compute pre-pass), `test_renderer_threads.cpp` (two renderers on two threads through recreation) |

@@ -136,7 +136,7 @@ namespace acm::vulkan
 			// Every render into and present of these images must finish before their views
 			// and the swapchain go, and no submission serial covers a present.
 			if (swapChain || !m_renderTargets.empty())
-				owner->waitIdle();
+				owner->waitWithoutCollecting();
 			retireTargets(*owner);
 			if (swapChain)
 				vkDestroySwapchainKHR(owner->vkDevice(), swapChain, nullptr);

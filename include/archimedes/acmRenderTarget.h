@@ -12,6 +12,7 @@
 #include "archimedes/acmError.h"
 #include "archimedes/acmForward.h"
 #include "archimedes/acmResourceRef.h"
+#include "archimedes/acmTexture.h"
 #include "archimedes/acmTypes.h"
 
 namespace acm
@@ -40,6 +41,9 @@ namespace acm
 		acm::Extent2D extent() const;
 		bool hasDepth() const;
 		bool isMultisampled() const;
+		// The texture an offscreen target renders into, which it keeps alive; an invalid one
+		// for a swapchain's target, whose image is borrowed, and for an invalid target.
+		acm::Texture texture() const;
 
 	private:
 		// Construction

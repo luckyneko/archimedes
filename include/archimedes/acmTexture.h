@@ -57,6 +57,16 @@ namespace acm
 		// `pixels`, or a `size` other than width * height * bytes-per-pixel of the format.
 		[[nodiscard]] acm::Error upload(const void* pixels, size_t size);
 
+		// Download
+		// The reverse of upload(): copies the pixels of level 0 into `pixels`, tightly packed
+		// in the texture's format, via a staging buffer + one-shot copy that waits for every
+		// submission made before it. The texture must be in SHADER_READ_ONLY layout, as
+		// upload() and a RenderTarget with a Sampled finish leave it, and is left in it. Color
+		// textures only; synchronous. Returns an error, writing nothing, for a depth texture, a
+		// texture nothing submitted has written, null `pixels`, or a `size` other than
+		// width * height * bytes-per-pixel of the format.
+		[[nodiscard]] acm::Error download(void* pixels, size_t size) const;
+
 		// Properties
 		acm::Format format() const;
 		acm::Extent2D extent() const;

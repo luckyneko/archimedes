@@ -170,3 +170,83 @@ TEST_CASE("Texture::upload rejects bad input and leaves the texture usable", "[a
 	REQUIRE(center.r < 60);
 	REQUIRE(center.b < 60);
 }
+
+TEST_CASE("Texture::download returns what was uploaded and leaves the texture ready to sample", "[acm][gpu]")
+{
+	acm::Instance instance = acmtest::createInstance();
+	acmtest::requireInstance(instance);
+	uint32_t queueIndex = 0;
+	const acm::DeviceInfo* gpu = acmtest::selectGraphicsDevice(instance, queueIndex);
+	acm::Device device = instance.createDevice(*gpu, queueIndex);
+	REQUIRE(device.valid());
+
+	const acm::Extent2D extent{16, 8};
+	std::vector<uint8_t> pixels = greenPixels(extent);
+	pixels[4] = 17; // one texel unlike the rest, so a shifted copy shows
+	const bool mipmapped = GENERATE(false, true);
+	acm::TextureConfig config;
+	config.mipmapped = mipmapped;
+	acm::Texture texture = device.createTexture(acm::Format::B8G8R8A8_Unorm, extent, config);
+	REQUIRE_FALSE(texture.upload(pixels.data(), pixels.size()));
+
+	std::vector<uint8_t> read(pixels.size());
+	REQUIRE_FALSE(texture.download(read.data(), read.size()));
+	CHECK(read == pixels);
+	CHECK(sampleCenter(device, texture, extent).g > 200);
+
+	// Rejections write nothing.
+	std::vector<uint8_t> untouched(pixels.size() + 4, 9);
+	CHECK(texture.download(untouched.data(), pixels.size() - 4));
+	CHECK(texture.download(untouched.data(), pixels.size() + 4));
+	CHECK(texture.download(nullptr, pixels.size()));
+	CHECK(acm::Texture{}.download(untouched.data(), pixels.size()));
+	const acm::Texture depth = device.createTexture(acm::Format::D32_Sfloat, extent);
+	CHECK(depth.download(untouched.data(), pixels.size()));
+	CHECK(untouched == std::vector<uint8_t>(untouched.size(), 9));
+}
+
+// A Sampled finish leaves the picture where download() wants it, and the target hands out
+// the texture it renders into, so a caller need not hold it separately.
+TEST_CASE("a render target's texture is downloaded after its drawing", "[acm][gpu]")
+{
+	acm::Instance instance = acmtest::createInstance();
+	acmtest::requireInstance(instance);
+	uint32_t queueIndex = 0;
+	const acm::DeviceInfo* gpu = acmtest::selectGraphicsDevice(instance, queueIndex);
+	acm::Device device = instance.createDevice(*gpu, queueIndex);
+	REQUIRE(device.valid());
+
+	const acm::Extent2D extent{16, 16};
+	const acm::RenderTarget target = device.createRenderTarget(device.createTexture(acm::Format::B8G8R8A8_Unorm, extent), acm::RenderTargetConfig{});
+	REQUIRE(target.valid());
+	REQUIRE(target.texture().valid());
+	CHECK(target.texture().extent().width == extent.width);
+	CHECK_FALSE(acm::RenderTarget{}.texture().valid());
+
+	// Nothing to read until a drawing is submitted: not when made, nor when only recorded.
+	std::vector<uint8_t> untouched(size_t(extent.width) * extent.height * 4, 9);
+	CHECK(target.texture().download(untouched.data(), untouched.size()));
+	acm::CommandPool pool = device.createCommandPool();
+	acm::CommandBuffer dropped = pool.allocate();
+	REQUIRE_FALSE(dropped.begin());
+	dropped.beginRendering(target, 1.0f, 1.0f, 1.0f, 1.0f);
+	dropped.endRendering();
+	REQUIRE_FALSE(dropped.end());
+	CHECK(target.texture().download(untouched.data(), untouched.size()));
+	CHECK(untouched == std::vector<uint8_t>(untouched.size(), 9));
+
+	// Twice, so the second pass also begins from what the first download left behind.
+	for (const float red : {0.0f, 1.0f})
+	{
+		REQUIRE_FALSE(device.submitSync([&](acm::CommandBuffer& cmd)
+										{
+											cmd.beginRendering(target, red, 0.0f, 1.0f, 1.0f);
+											cmd.endRendering(); }));
+		std::vector<uint8_t> read(size_t(extent.width) * extent.height * 4);
+		REQUIRE_FALSE(target.texture().download(read.data(), read.size()));
+		CHECK(read.front() == 255);
+		CHECK(read[1] == 0);
+		CHECK(read[2] == (red > 0.0f ? 255 : 0));
+		CHECK(read.back() == 255);
+	}
+}

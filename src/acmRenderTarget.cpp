@@ -80,6 +80,13 @@ namespace acm
 		return false;
 	}
 
+	Texture RenderTarget::texture() const
+	{
+		if (auto* resource = m_resource.access())
+			return resource->texture();
+		return Texture{};
+	}
+
 	// -----------------------------------------------------------------------------
 	// Construction
 	// -----------------------------------------------------------------------------

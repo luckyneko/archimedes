@@ -8,10 +8,16 @@
 
 #pragma once
 
+#include "archimedes/acmBuffer.h"
 #include "archimedes/acmCommandPool.h"
+#include "archimedes/acmComputePipeline.h"
+#include "archimedes/acmDescriptorSet.h"
 #include "archimedes/acmError.h"
+#include "archimedes/acmPipeline.h"
 #include "archimedes/acmRenderTarget.h"
+#include "archimedes/acmTexture.h"
 #include "archimedes/acmTypes.h"
+#include "archimedes/RetainList.h"
 
 #include <vulkan/vulkan.h>
 
@@ -21,12 +27,8 @@ namespace acm::vulkan
 {
 	class Device;
 	class Buffer;
-	class CommandPool;
-	class ComputePipeline;
-	class DescriptorSet;
 	class Pipeline;
 	class RenderTarget;
-	class Texture;
 
 	// Move-only owner of a primary VkCommandBuffer allocated from an acm::CommandPool.
 	// It retains the public pool wrapper so vkFreeCommandBuffers has a live pool.
@@ -37,6 +39,10 @@ namespace acm::vulkan
 	// call that rejects its input records nothing and returns an error; the first such
 	// error since begin() is kept (first error wins) and reported by recordingError() until
 	// the next begin(). Recording is caller-synchronized.
+	//
+	// Every accepted call retains the public wrappers of what it recorded, so nothing the
+	// GPU will read can be destroyed first. They are let go by the next begin(), or with
+	// the command buffer. A rejected call retains nothing.
 	class CommandBuffer
 	{
 	public:
@@ -69,29 +75,34 @@ namespace acm::vulkan
 		acm::Error beginRendering(const acm::RenderTarget& target, float r, float g, float b, float a);
 		acm::Error endRendering();
 		acm::Error setViewportAndScissor(acm::Extent2D extent);
-		acm::Error bindPipeline(const acm::vulkan::Pipeline* pipeline);
-		acm::Error bindDescriptorSet(const acm::vulkan::Pipeline* pipeline, const acm::vulkan::DescriptorSet* set, const uint32_t* dynamicOffset);
+		acm::Error bindPipeline(const acm::Pipeline& pipeline);
+		acm::Error bindDescriptorSet(const acm::Pipeline& pipeline, const acm::DescriptorSet& set, const uint32_t* dynamicOffset);
 		acm::Error draw(uint32_t vertexCount, uint32_t instanceCount, uint32_t firstVertex, uint32_t firstInstance);
-		acm::Error bindVertexBuffer(const acm::vulkan::Buffer* buffer);
-		acm::Error bindIndexBuffer(const acm::vulkan::Buffer* buffer);
+		acm::Error bindVertexBuffer(const acm::Buffer& buffer);
+		acm::Error bindIndexBuffer(const acm::Buffer& buffer);
 		acm::Error drawIndexed(uint32_t indexCount, uint32_t instanceCount, uint32_t firstIndex, int32_t vertexOffset, uint32_t firstInstance);
 
 		// Transfer
-		acm::Error copyTextureToBuffer(const acm::vulkan::Texture* texture, const acm::vulkan::Buffer* buffer);
+		acm::Error copyTextureToBuffer(const acm::Texture& texture, const acm::Buffer& buffer);
 
 		// Compute
-		acm::Error bindComputePipeline(const acm::vulkan::ComputePipeline* pipeline);
-		acm::Error bindComputeDescriptorSet(const acm::vulkan::ComputePipeline* pipeline, const acm::vulkan::DescriptorSet* set);
+		acm::Error bindComputePipeline(const acm::ComputePipeline& pipeline);
+		acm::Error bindComputeDescriptorSet(const acm::ComputePipeline& pipeline, const acm::DescriptorSet& set);
 		acm::Error dispatch(uint32_t groupsX, uint32_t groupsY, uint32_t groupsZ);
 
 		// Push constants
-		acm::Error pushConstants(const acm::vulkan::Pipeline* pipeline, const void* data, size_t bytes);
-		acm::Error pushConstants(const acm::vulkan::ComputePipeline* pipeline, const void* data, size_t bytes);
+		acm::Error pushConstants(const acm::Pipeline& pipeline, const void* data, size_t bytes);
+		acm::Error pushConstants(const acm::ComputePipeline& pipeline, const void* data, size_t bytes);
 
 		// Synchronization
-		acm::Error bufferBarrier(const acm::vulkan::Buffer* buffer, acm::ShaderStage srcStage, acm::ShaderStage dstStage);
+		acm::Error bufferBarrier(const acm::Buffer& buffer, acm::ShaderStage srcStage, acm::ShaderStage dstStage);
 		// `stages` is null for the layouts' assumed stages (acm::ImageLayout).
-		acm::Error transitionImage(const acm::vulkan::Texture* texture, acm::ImageLayout from, acm::ImageLayout to, const acm::ShaderStage* stages);
+		acm::Error transitionImage(const acm::Texture& texture, acm::ImageLayout from, acm::ImageLayout to, const acm::ShaderStage* stages);
+
+		// Submission
+		// Marks every texture the recording renders into or transitions as written. For what
+		// submits it, once it has.
+		void markTexturesWritten() const;
 
 	private:
 		// Internals
@@ -132,6 +143,8 @@ namespace acm::vulkan
 		uint32_t m_computePipelinePushConstantBytes{0};
 		uint32_t m_pushConstantBytesPushed{0};
 		VkCommandBuffer m_commandBuffer{VK_NULL_HANDLE};
+		// What the current recording uses.
+		acm::RetainList<acm::Buffer, acm::Texture, acm::Pipeline, acm::ComputePipeline, acm::DescriptorSet, acm::RenderTarget> m_retained;
 		acm::Error m_recordingError;
 		acm::Error m_error;
 	};

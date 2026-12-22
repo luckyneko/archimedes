@@ -246,8 +246,9 @@ records nothing. The command buffer also keeps the first rejection as `cmd.error
 callback can record without checking each call: `render()` returns that error after
 presenting a cleared frame, and the next frame renders normally. That is why the recording
 calls are the one exception to `[[nodiscard]]`: every other call that returns an
-`acm::Error`, `render()` among them, warns when its result is ignored. Keep the resources a
-callback records alive until `render()` returns; command buffers do not retain them.
+`acm::Error`, `render()` among them, warns when its result is ignored. A command buffer
+keeps what is recorded into it alive until it is begun again, so a callback may record a
+resource and drop it.
 
 For texture sampling, upload CPU pixels once, bind the texture and sampler through a
 descriptor set, and build the pipeline with that descriptor layout:

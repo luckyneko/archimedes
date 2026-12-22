@@ -69,6 +69,17 @@ namespace acm
 	}
 
 	// -----------------------------------------------------------------------------
+	// Download
+	// -----------------------------------------------------------------------------
+
+	Error Texture::download(void* pixels, size_t size) const
+	{
+		if (auto* resource = m_resource.access())
+			return resource->download(pixels, size);
+		return Error("Texture::download: invalid texture");
+	}
+
+	// -----------------------------------------------------------------------------
 	// Properties
 	// -----------------------------------------------------------------------------
 

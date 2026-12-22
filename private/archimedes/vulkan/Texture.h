@@ -14,6 +14,7 @@
 
 #include <vulkan/vulkan.h>
 
+#include <atomic>
 #include <cstdint>
 
 namespace acm::vulkan
@@ -54,11 +55,22 @@ namespace acm::vulkan
 		// `stages` is null for the layouts' assumed stages (acm::ImageLayout).
 		void recordTransition(VkCommandBuffer commandBuffer, acm::ImageLayout from, acm::ImageLayout to, const acm::ShaderStage* stages) const;
 
+		// Whether a submission has given the image contents and a layout: until then there is
+		// nothing to read. Marked by what submits.
+		bool written() const { return m_written.load(std::memory_order_relaxed); }
+		void markWritten() const { m_written.store(true, std::memory_order_relaxed); }
+
 		// Upload
 		acm::Error upload(const void* pixels, size_t size);
 
+		// Download
+		acm::Error download(void* pixels, size_t size) const;
+
 	private:
 		// Internals
+		// Why `size` bytes at `pixels` cannot be copied to or from this texture by `call`, or
+		// no error.
+		acm::Error pixelsError(const char* call, const void* pixels, size_t size) const;
 		void release();
 		static bool supportsMipGeneration(VkPhysicalDevice physicalDevice, VkFormat format);
 		static uint32_t computeMipLevels(acm::Extent2D extent);
@@ -69,6 +81,7 @@ namespace acm::vulkan
 		acm::Extent2D m_extent;
 		uint32_t m_mipLevels{1};
 		bool m_storage{false};
+		mutable std::atomic<bool> m_written{false};
 		VkImage m_image{VK_NULL_HANDLE};
 		acm::vulkan::Allocation m_allocation;
 		VkImageView m_imageView{VK_NULL_HANDLE};

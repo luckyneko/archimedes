@@ -14,6 +14,7 @@
 #include "archimedes/vulkan/Device.h"
 
 #include <algorithm>
+#include <cstring>
 #include <string>
 #include <utility>
 
@@ -120,6 +121,7 @@ namespace acm::vulkan
 		m_extent = std::exchange(other.m_extent, {});
 		m_mipLevels = std::exchange(other.m_mipLevels, 1);
 		m_storage = std::exchange(other.m_storage, false);
+		m_written = other.m_written.exchange(false);
 		m_image = std::exchange(other.m_image, VK_NULL_HANDLE);
 		m_allocation = std::exchange(other.m_allocation, {});
 		m_imageView = std::exchange(other.m_imageView, VK_NULL_HANDLE);
@@ -206,13 +208,8 @@ namespace acm::vulkan
 	acm::Error Texture::upload(const void* pixels, size_t size)
 	{
 		// Validate before touching the GPU, so a rejected upload leaves the texture as it was.
-		if (isDepthFormat(m_format))
-			return acm::Error("Texture::upload: depth textures cannot be uploaded");
-		if (!pixels)
-			return acm::Error("Texture::upload: pixels is null");
-		const size_t expected = size_t(m_extent.width) * m_extent.height * bytesPerPixel(m_format);
-		if (size != expected)
-			return acm::Error("Texture::upload: size is " + std::to_string(size) + " bytes, but the texture's extent and format need " + std::to_string(expected));
+		if (acm::Error error = pixelsError("Texture::upload", pixels, size))
+			return error;
 
 		// The constructor only allocates levels it can generate, so every level is
 		// written here and none is left UNDEFINED under the all-levels view.
@@ -226,8 +223,8 @@ namespace acm::vulkan
 		const VkBuffer stagingBuffer = staging.backend()->vkBuffer();
 		const VkImage image = m_image;
 		const acm::Extent2D textureExtent = m_extent;
-		return owner().submitOneShot([stagingBuffer, image, textureExtent, uploadedMipLevels](VkCommandBuffer commandBuffer)
-									 {
+		const acm::Error submitted = owner().submitOneShot([stagingBuffer, image, textureExtent, uploadedMipLevels](VkCommandBuffer commandBuffer)
+														   {
 			transition(commandBuffer, image, 0, uploadedMipLevels, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_ACCESS_2_NONE, VK_ACCESS_2_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_2_NONE, VK_PIPELINE_STAGE_2_TRANSFER_BIT);
 
 			VkBufferImageCopy region = {};
@@ -259,11 +256,57 @@ namespace acm::vulkan
 			}
 
 			transition(commandBuffer, image, uploadedMipLevels - 1, 1, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_ACCESS_2_TRANSFER_WRITE_BIT, VK_ACCESS_2_SHADER_READ_BIT, VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT); });
+		if (!submitted)
+			markWritten();
+		return submitted;
+	}
+
+	// -----------------------------------------------------------------------------
+	// Download
+	// -----------------------------------------------------------------------------
+
+	acm::Error Texture::download(void* pixels, size_t size) const
+	{
+		if (acm::Error error = pixelsError("Texture::download", pixels, size))
+			return error;
+		if (!written())
+			return acm::Error("Texture::download: nothing has been written to the texture");
+		acm::Buffer staging = owner().createBuffer(size, acm::BufferUsage::TransferDst);
+		if (!staging.valid())
+			return acm::Error("Texture::download: failed to create staging buffer");
+
+		// Which stage last wrote or reads the image is not known here, so both barriers name
+		// all of them.
+		const acm::Error error = owner().submitOneShot([this, &staging](VkCommandBuffer commandBuffer)
+													   {
+			transition(commandBuffer, m_image, 0, 1, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_ACCESS_2_MEMORY_WRITE_BIT, VK_ACCESS_2_TRANSFER_READ_BIT, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_2_TRANSFER_BIT);
+			recordCopyToBuffer(commandBuffer, *staging.backend());
+			transition(commandBuffer, m_image, 0, 1, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_ACCESS_2_NONE, VK_ACCESS_2_SHADER_READ_BIT, VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT); });
+		if (error)
+			return error;
+		const void* mapped = staging.map();
+		if (!mapped)
+			return acm::Error("Texture::download: failed to map staging buffer");
+		std::memcpy(pixels, mapped, size);
+		staging.unmap();
+		return {};
 	}
 
 	// -----------------------------------------------------------------------------
 	// Internals
 	// -----------------------------------------------------------------------------
+
+	acm::Error Texture::pixelsError(const char* call, const void* pixels, size_t size) const
+	{
+		if (isDepthFormat(m_format))
+			return acm::Error(std::string(call) + ": depth textures are not supported");
+		if (!pixels)
+			return acm::Error(std::string(call) + ": pixels is null");
+		const size_t expected = size_t(m_extent.width) * m_extent.height * bytesPerPixel(m_format);
+		if (size != expected)
+			return acm::Error(std::string(call) + ": size is " + std::to_string(size) + " bytes, but the texture's extent and format need " + std::to_string(expected));
+		return {};
+	}
 
 	void Texture::release()
 	{
@@ -275,6 +318,7 @@ namespace acm::vulkan
 		m_extent = {};
 		m_mipLevels = 1;
 		m_storage = false;
+		m_written = false;
 		if (!owner)
 			return;
 		if (imageView)

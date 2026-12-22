@@ -84,17 +84,35 @@ until the owning root destroys the pool.
 holds type-erased payloads tagged with a queue submission serial. `collect(completedSerial)`
 takes every ready entry in one linear pass under its mutex, keeping the rest in enqueue
 order, then destroys the ready ones after unlocking, in enqueue order. A destructor may
-enqueue more (they wait for a later collect) or start a nested collect.
+enqueue more, which wait for a later collect.
 
-**Device collection.** `vulkan::Device::collectGarbage(serial)` sweeps every device pool,
-moving each payload into the deferred queue tagged with the last submitted serial, then
-collects the queue up to `serial`. A released resource is therefore destroyed only after
-every submission made before its release has completed. Collection runs after each frame
-fence wait, after `submitSync` and the internal one-shot uploads, in `Device::waitIdle()`
-and in `SwapChain::recreate()`, each bounded by a serial known to be complete. Only
-`~Device` collects everything (`UINT64_MAX`), after clearing every pool, until the queue is
-empty. `vulkan::Instance` clears its surface pool at destruction and sweeps it before
-creating another surface; surfaces are not submission-delayed.
+**Device collection.** `vulkan::Device::collectGarbage(serial)` sweeps the device pools one
+at a time, moving each payload into the deferred queue tagged with the last submitted
+serial, and collects the queue up to `serial` before sweeping the next. A released resource
+is therefore destroyed only after every submission made before its release has completed.
+
+The pools are swept owners first: renderers, command buffers, command pools, swapchains,
+pipelines, descriptor sets, render targets, then the layouts, shaders, samplers, textures
+and buffers, which hold nothing. No kind holds one swept before it, so what a payload lets go
+of is met later in the same pass, and one pass frees a chain (a command buffer, the sets only
+it held, the buffers only they named) to its end, without recursion or a loop. A new kind
+belongs above every kind it holds; put too low, its chains only take another collection.
+
+What a payload lets go of is tagged when it is swept, not with its owner's serial. The owner's
+would be too early: a set may also have been drawn by a later submission that retained nothing
+(an external renderer's, on the raw command buffer), whose host has since let it go. So a chain
+goes at once where nothing was submitted after `serial`, as in `waitIdle` and `submitSync`, and
+with frames in flight, or while another thread submits, a link may wait for a later collection.
+
+A destructor never starts a collection. The two that need an idle device, a `Renderer`'s and a
+`SwapChain`'s, call `waitWithoutCollecting()`; what they let go of is swept by the pass that
+runs them.
+
+Collection runs after each frame fence wait, after `submitSync` and the internal one-shot
+uploads, in `Device::waitIdle()` and in `SwapChain::recreate()`, each bounded by a serial
+known to be complete. Only `~Device` collects everything (`UINT64_MAX`), after clearing every
+pool. `vulkan::Instance` clears its surface pool at destruction and sweeps it before creating
+another surface; surfaces are not submission-delayed.
 
 **Internal access.** Each wrapper's trivial `backend()` accessor returns
 `m_resource.access()` (the roots return their owned backend) and is defined in its
@@ -116,8 +134,8 @@ children point at. A `vulkan::Device` borrows its `vulkan::Instance`. Dependent 
 retain the public wrappers they need: a `RenderTarget` its texture and owned depth texture,
 a `Pipeline`, `ComputePipeline` or `DescriptorSet` its `DescriptorSetLayout`, a `SwapChain`
 its `Surface`, a `Renderer` its `SwapChain` and `CommandPool`, a `CommandBuffer` its
-`CommandPool` (and the target of an open rendering scope), and a `DescriptorSet` every
-texture, sampler and buffer written into it. A `CommandBuffer` queues
+`CommandPool` and what its recording uses, and a `DescriptorSet` every texture, sampler and
+buffer written into it. A `CommandBuffer` queues
 `vkFreeCommandBuffers` before releasing its pool.
 
 Arrows are the factories; the graph is a lifetime hierarchy, not shared ownership.
@@ -391,15 +409,18 @@ does not check what is bound or set before it, so a refused bind followed by an 
 draw records the draw against whatever was bound earlier. The whole recording is refused
 in the end, but a caller that checks only the draw sees it succeed.
 
-**Recorded resources are not retained.** A command buffer holds no reference to the
-buffers, textures, pipelines, descriptor sets or offscreen targets it records. Keep them
-alive until the submission that uses them has been made, that is until `render()` or
-`submitSync()` returns; after that, releasing them is safe, because deferred destruction
-waits for the submission. A resource released before its submission (a per-draw buffer
-created and dropped inside a render callback, say) can be destroyed by any sweep that runs
-first: another thread's frame, or a `Buffer::write` or `submitSync` in the same callback.
-The rule is written in the public headers; whether command buffers should retain is open
-(see [WORK.md](../WORK.md)).
+**Recorded resources are retained.** Every accepted recording call holds the public wrapper
+of each buffer, texture, pipeline, descriptor set and render target it records, and the
+command buffer lets them all go at its next `begin()`, or with its last handle. So a caller
+may record a resource and drop it: without this, any sweep that ran before the submission
+(another thread's frame, or a `Buffer::write` or `submitSync` in the same callback) could
+destroy it. After the submission, deferred destruction waits for it as for any other
+release. The cost is one compare-exchange for a resource not among the last two of its kind.
+What is held is an [`acm::RetainList`](../private/archimedes/RetainList.h), one list a kind of
+wrapper and nothing of Vulkan's, which the backend command buffer owns: it keeps a resource
+once the native call is recorded, clears the list at `begin()`, whose memory the next recording
+reuses, and lets go of that too when it is released.
+A swapchain's target is still retired by recreation, whoever holds it.
 
 **Barriers.** `bufferBarrier(buffer, srcStage, dstStage)` is a conservative shader
 read|write dependency between two non-empty `ShaderStage` sets, covering read-after-write,
@@ -440,6 +461,13 @@ for a mipmapped texture, and leaves every level in `SHADER_READ_ONLY`. It return
 and submits nothing for a depth texture, null pixels, or a `size` other than
 width × height × bytes per pixel.
 
+`Texture::download(pixels, size)` is its reverse, under the same rules: it copies level 0
+of a texture in `SHADER_READ_ONLY`, which is where `upload` and a `Sampled` finish leave it,
+after every submission already made, and leaves it there. A texture no submission has written
+(no upload, no rendering, no transition) has no contents and no layout, so it is an error too. `RenderTarget::texture()` is the
+texture an offscreen target renders into, so a picture can be sampled or downloaded with
+only its target in hand.
+
 **Buffers.** `acm::Buffer` ([Buffer.cpp](../src/vulkan/Buffer.cpp)) picks its heap by
 `BufferUsage`: `Vertex` and `Index` are device-local; `Uniform`, `TransferDst`, `Staging`
 and `Storage` are host-visible and coherent. Usages do not combine. `write(data, size)`
@@ -450,7 +478,7 @@ on host-visible buffers only. Geometry comes from buffers, not the shader: fill 
 `Index` buffers with `write`, build the pipeline with a `PipelineConfig::vertexLayout`, and
 record `bindVertexBuffer`, `bindIndexBuffer`, `drawIndexed`. Per-draw constants (a matrix, a
 color) live in a `Uniform` buffer bound through a descriptor set. Both staging paths
-(`Buffer::write` to device-local memory and `Texture::upload`) go through
+(`Buffer::write` to device-local memory and `Texture::upload`), and `Texture::download`, go through
 `vulkan::Device::submitOneShot`, which waits the queue idle, so they are load-time calls.
 
 **Memory.** `vulkan::MemoryAllocator` ([Memory.h](../private/archimedes/vulkan/Memory.h),

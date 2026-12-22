@@ -134,12 +134,7 @@ namespace acm::vulkan
 		clearResourcePool(m_textures);
 		clearResourcePool(m_buffers);
 		// Nothing can submit any more, so every pending serial is complete.
-		for (;;)
-		{
-			collectGarbage(UINT64_MAX);
-			if (m_deferredDestroy.empty())
-				break;
-		}
+		collectGarbage(UINT64_MAX);
 
 		m_allocator.reset();
 		vkDestroyDevice(m_device, nullptr);
@@ -217,34 +212,41 @@ namespace acm::vulkan
 
 	uint64_t Device::waitIdle()
 	{
-		uint64_t completedSerial = 0;
-		{
-			// vkDeviceWaitIdle needs the queue externally synchronized, and holding the queue
-			// mutex pins the serial: nothing submitted after this wait can count as complete.
-			std::lock_guard<std::mutex> lock(m_queueMutex);
-			vkDeviceWaitIdle(m_device);
-			completedSerial = m_lastSubmittedSerial.load(std::memory_order_relaxed);
-		}
+		const uint64_t completedSerial = waitWithoutCollecting();
 		collectGarbage(completedSerial);
 		return completedSerial;
 	}
 
+	uint64_t Device::waitWithoutCollecting()
+	{
+		// vkDeviceWaitIdle needs the queue externally synchronized, and holding the queue
+		// mutex pins the serial: nothing submitted after this wait can count as complete.
+		std::lock_guard<std::mutex> lock(m_queueMutex);
+		vkDeviceWaitIdle(m_device);
+		return m_lastSubmittedSerial.load(std::memory_order_relaxed);
+	}
+
 	void Device::collectGarbage(uint64_t completedSerial)
 	{
-		collectResourcePool(m_renderers);
-		collectResourcePool(m_commandBuffers);
-		collectResourcePool(m_commandPools);
-		collectResourcePool(m_swapChains);
-		collectResourcePool(m_computePipelines);
-		collectResourcePool(m_pipelines);
-		collectResourcePool(m_descriptorSets);
-		collectResourcePool(m_renderTargets);
-		collectResourcePool(m_descriptorSetLayouts);
-		collectResourcePool(m_shaders);
-		collectResourcePool(m_samplers);
-		collectResourcePool(m_textures);
-		collectResourcePool(m_buffers);
+		// Owners before what they own, each kind destroyed before the next is swept: what a
+		// payload lets go of is always of a kind still to come, so one pass reaches the end of
+		// every chain. A new kind goes above every kind it holds. What is let go is tagged when
+		// it is swept, like anything a host releases, and not with its owner's serial, since a
+		// later submission may have used it too.
 		m_deferredDestroy.collect(completedSerial);
+		collectResourcePool(m_renderers, completedSerial);
+		collectResourcePool(m_commandBuffers, completedSerial);
+		collectResourcePool(m_commandPools, completedSerial);
+		collectResourcePool(m_swapChains, completedSerial);
+		collectResourcePool(m_computePipelines, completedSerial);
+		collectResourcePool(m_pipelines, completedSerial);
+		collectResourcePool(m_descriptorSets, completedSerial);
+		collectResourcePool(m_renderTargets, completedSerial);
+		collectResourcePool(m_descriptorSetLayouts, completedSerial);
+		collectResourcePool(m_shaders, completedSerial);
+		collectResourcePool(m_samplers, completedSerial);
+		collectResourcePool(m_textures, completedSerial);
+		collectResourcePool(m_buffers, completedSerial);
 	}
 
 	// -----------------------------------------------------------------------------
@@ -346,6 +348,7 @@ namespace acm::vulkan
 		if (presents && queueSubmit(frame.commandBuffer, &waitSemaphore, &signalSemaphore, frame.inFlight, result.serial) == VK_SUCCESS)
 		{
 			result.submitted = true;
+			result.commandsSubmitted = true;
 			const VkResult present = vkQueuePresentKHR(m_queue, &presentInfo);
 			if (present == VK_ERROR_OUT_OF_DATE_KHR || present == VK_SUBOPTIMAL_KHR)
 				result.needsRecreate = true;
@@ -521,6 +524,7 @@ namespace acm::vulkan
 			std::lock_guard<std::mutex> lock(m_queueMutex);
 			if (queueSubmit(vkCommand, nullptr, nullptr, VK_NULL_HANDLE, submittedSerial) != VK_SUCCESS)
 				return acm::Error("submitSync: failed to submit");
+			commandBuffer.backend()->markTexturesWritten();
 			if (vkQueueWaitIdle(m_queue) != VK_SUCCESS)
 				return acm::Error("submitSync: failed to wait for queue");
 		}

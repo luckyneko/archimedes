@@ -44,6 +44,8 @@ namespace acm::vulkan
 		acm::Extent2D extent() const;
 		bool hasDepth() const;
 		bool multisampled() const;
+		// The texture an offscreen target renders into; invalid for a swapchain image.
+		const acm::Texture& texture() const { return m_texture; }
 		VkSampleCountFlagBits sampleCount() const { return m_samples; }
 		VkFormat colorFormat() const;
 		VkFormat depthFormat() const;

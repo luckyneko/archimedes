@@ -536,3 +536,88 @@ TEST_CASE("beginRendering rejects a target retired by swapchain recreation", "[a
 	REQUIRE_FALSE(cmd.error());
 	REQUIRE_FALSE(cmd.end());
 }
+
+// Retention: a command buffer keeps what it recorded alive until it is begun again. Every
+// handle is dropped after it is recorded, and a sweep runs before the submission, which
+// would have destroyed them all: the picture is right only if they were still there.
+TEST_CASE("a command buffer keeps dropped resources alive until it is submitted", "[acm][gpu]")
+{
+	acm::Instance instance = acmtest::createInstance();
+	acmtest::requireInstance(instance);
+	uint32_t queueIndex = 0;
+	const acm::DeviceInfo* gpu = acmtest::selectGraphicsDevice(instance, queueIndex);
+	acm::Device device = instance.createDevice(*gpu, queueIndex);
+	REQUIRE(device.valid());
+
+	acm::Buffer readback = device.createBuffer(size_t(kSize) * kSize * 4, acm::BufferUsage::TransferDst);
+	REQUIRE(readback.valid());
+	REQUIRE_FALSE(device.submitSync([&](acm::CommandBuffer& cmd)
+									{
+										{
+											Scene s = buildScene(device);
+											cmd.bindComputePipeline(s.compute);
+											cmd.bindComputeDescriptorSet(s.compute, s.computeSet);
+											cmd.dispatch(4);
+											cmd.beginRendering(s.target);
+											cmd.setViewportAndScissor({kSize, kSize});
+											cmd.bindPipeline(s.layoutPipeline);
+											cmd.bindDescriptorSet(s.layoutPipeline, s.set);
+											cmd.draw(3);
+											cmd.endRendering();
+											cmd.copyTextureToBuffer(s.color, readback);
+										}
+										device.waitIdle(); }));
+
+	const auto* px = static_cast<const uint8_t*>(readback.map());
+	REQUIRE(px != nullptr);
+	const size_t center = (size_t(kSize / 2) * kSize + kSize / 2) * 4;
+	CHECK(px[center + 0] < 60);
+	CHECK(px[center + 1] < 60);
+	CHECK(px[center + 2] > 200);
+	readback.unmap();
+}
+
+// The allocator gives a buffer larger than its blocks a block of its own, which the next such
+// buffer reuses once the first is gone, so the block count says whether the first still lives.
+TEST_CASE("begin lets go of what the last recording retained", "[acm][gpu]")
+{
+	acm::Instance instance = acmtest::createInstance();
+	acmtest::requireInstance(instance);
+	uint32_t queueIndex = 0;
+	const acm::DeviceInfo* gpu = acmtest::selectGraphicsDevice(instance, queueIndex);
+	acm::Device device = instance.createDevice(*gpu, queueIndex);
+	REQUIRE(device.valid());
+	acm::CommandPool pool = device.createCommandPool();
+	acm::CommandBuffer cmd = pool.allocate();
+	REQUIRE(cmd.valid());
+
+	constexpr size_t large = size_t(65) << 20;
+	REQUIRE_FALSE(cmd.begin());
+	cmd.bufferBarrier(device.createBuffer(large, acm::BufferUsage::Storage), acm::ShaderStage::Compute, acm::ShaderStage::Compute);
+	REQUIRE_FALSE(cmd.error());
+	REQUIRE_FALSE(cmd.end());
+	REQUIRE(device.memoryBlockCount() == 1);
+
+	const auto blocksWithAnother = [&]
+	{
+		device.waitIdle();
+		REQUIRE(device.createBuffer(large, acm::BufferUsage::Storage).valid());
+		return device.memoryBlockCount();
+	};
+	SECTION("submitting it does not, since it may be submitted again")
+	{
+		REQUIRE_FALSE(device.submitSync(cmd));
+		CHECK(blocksWithAnother() == 2);
+	}
+	SECTION("beginning it again does")
+	{
+		REQUIRE_FALSE(cmd.begin());
+		REQUIRE_FALSE(cmd.end());
+		CHECK(blocksWithAnother() == 1);
+	}
+	SECTION("dropping it does")
+	{
+		cmd.reset();
+		CHECK(blocksWithAnother() == 1);
+	}
+}

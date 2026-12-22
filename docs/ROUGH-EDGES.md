@@ -5,12 +5,9 @@ order, is in [WORK.md](../WORK.md). Remove an entry in the change that fixes it.
 
 ## Frame loop and synchronization
 
-- **Command buffers do not retain recorded resources.** A buffer, texture, pipeline,
-  descriptor set or offscreen target released before the submission that uses it can be
-  destroyed by a sweep that runs first (another thread's frame, or a `Buffer::write` or
-  `submitSync` in the same callback). The public headers state the rule: keep what you
-  record alive until `render()` or `submitSync()` returns. Whether command buffers should
-  retain instead is an open design question.
+- **A command buffer holds what it recorded until it is begun again.** A resource dropped
+  after a frame recorded it is freed only once that frame slot comes round again, and one
+  recorded into a command buffer that is kept and never begun again is not freed at all.
 - **Present semaphores and device idle.** The renderer destroys its present-wait semaphores
   after a device-idle wait, assuming the wait covers the presents that waited on them. The
   spec guarantees that only with `VK_EXT_swapchain_maintenance1`, which is not used.

@@ -160,6 +160,8 @@ namespace acm::vulkan
 		const acm::Error submitError = owner().submitFrame(submission, result);
 		frame.pending = result.submitted;
 		frame.submissionSerial = result.serial;
+		if (result.commandsSubmitted)
+			commandBuffer.backend()->markTexturesWritten();
 		if (result.needsRecreate)
 			m_needsRecreate = true;
 		return frameError ? frameError : submitError;
@@ -175,7 +177,7 @@ namespace acm::vulkan
 		const VkDevice device = owner ? owner->vkDevice() : VK_NULL_HANDLE;
 		// No fence covers a present's wait on its semaphore; only an idle device does.
 		if (device && !m_presentSemaphores.empty())
-			owner->waitIdle();
+			owner->waitWithoutCollecting();
 		for (const VkSemaphore semaphore : m_presentSemaphores)
 		{
 			if (device && semaphore)

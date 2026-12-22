@@ -98,7 +98,7 @@ namespace acm
 		// Synchronization
 		// Blocks until the device is idle (all queues drained), then collects garbage:
 		// resources whose last wrapper was dropped are destroyed once the GPU finished the
-		// submissions made before the wait. Safe to call while other threads submit (a
+		// submissions made before the wait, and with them whatever only they held. Safe to call while other threads submit (a
 		// Renderer::render on another thread, another submitSync): it holds the device's
 		// queue mutex for the wait, so those threads stall until it returns. Use it to fence
 		// a shared-resource update against in-flight reads. Never call it from inside
@@ -113,8 +113,7 @@ namespace acm
 		// until it returns. Never call it from inside acm::interop::withQueue (deadlock).
 		// The callback records into an already-begun command buffer. If any of its
 		// recording calls was rejected, nothing is submitted and the first rejection
-		// (CommandBuffer::error()) is returned. Resources the callback records must stay
-		// alive until submitSync returns (see acmCommandBuffer.h, Lifetime).
+		// (CommandBuffer::error()) is returned.
 		[[nodiscard]] acm::Error submitSync(const std::function<void(acm::CommandBuffer& cmd)>& record);
 		// Submits an ended command buffer as recorded, with the same waiting, locking and
 		// garbage collection as above; a rejected recording call is not in it, so check

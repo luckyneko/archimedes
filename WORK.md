@@ -53,16 +53,7 @@ ordered, rounds read later rounds' drawings). MoltenVK's dropped chain
 Left: turn the heuristic on with the setting (`test/main.cpp` and the CI step), fix or accept
 the pre-pass case, write the self-test, then decide whether the pass should gate.
 
-### 2. Command-buffer resource retention
-
-Command buffers do not retain what they record, so a resource released before its
-submission can be destroyed early ([docs/ROUGH-EDGES.md](docs/ROUGH-EDGES.md)). The rule is
-documented; whether to retain instead is an open design question. The candidate: the
-backend command buffer retains each referenced wrapper until its next `begin()` or reset,
-and the renderer releases them after the frame fence. Weigh that against the per-call cost
-on the recording path, which is lock-free today.
-
-### 3. Hardware swapchain coverage on Windows
+### 2. Hardware swapchain coverage on Windows
 
 On Windows the hardware device skips every swapchain-backed test, because the headless
 surface comes from the directly loaded SwiftShader's `VK_EXT_headless_surface`, which the
@@ -70,20 +61,20 @@ Windows hardware drivers do not support. Options: let a caller (or the test help
 `createHeadlessSurface` for the off-screen Win32 window path, or build the surface per
 device kind. Until then the testbed is the hardware path's only coverage there.
 
-### 4. Pipeline state completeness
+### 3. Pipeline state completeness
 
 Pipeline/render-target format and sample mismatches are guarded during command recording
 and surfaced through `acm::Error`; default-state presets exist, and depth has explicit
 test/write/compare state. What remains is arbitrary blend factors plus depth bias and
 stencil, if a real example needs them.
 
-### 5. Upload/staging performance
+### 4. Upload/staging performance
 
 `Buffer::write` and `Texture::upload` are correct but load-time oriented: staging plus a
 one-shot command plus a wait. Start with persistent upload command resources or an upload
 ring if streaming assets or per-frame uploads become real requirements.
 
-### 6. Texture API completeness
+### 5. Texture API completeness
 
 Missing pieces: a format-capability check at creation (does the format support the
 requested usage with optimal tiling), explicit mip regeneration, partial and per-level
@@ -169,6 +160,19 @@ under real memory pressure this renderer doesn't generate. **Don't build specula
 
 ## Done (for reference)
 
+- **What a recording retains is a class of its own** — `acm::RetainList<Wrappers...>`, private
+  and with nothing of Vulkan's in it, beside `ResourcePool` and `DeferredDestroyQueue`. The
+  argument's type picks the list it is kept in, so a recording call cannot name the wrong one.
+  Taken out of `vulkan::CommandBuffer` with no change in what is held or for how long. Proved
+  with no device by `test_retain_list.cpp`.
+- **A collection frees a dropped chain whole** — `Device::collectGarbage` destroys each kind of
+  resource before it sweeps the next, owners first, so a command buffer, the descriptor sets
+  only it held and the buffers only they named go in one `waitIdle()`, where each link took a
+  collection of its own. Each link still waits for every submission made before its own
+  release. No destructor starts a collection any more. Asked for by lain's renderer, which
+  waited three times to have one ray table on the device. Proved by `test_collection.cpp`,
+  with two sabotages caught: one collection at the end of the sweep, and a link freed on its
+  owner's serial.
 - **Render targets finished for compute, and stage-aware transitions** —
   `RenderTargetConfig::sampledBy` names the shader stages that read a `Sampled` finish
   (fragment by default), so a target finished for `ShaderStage::Compute` barriers its drawing

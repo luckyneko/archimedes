@@ -86,6 +86,7 @@ namespace acm::vulkan
 		m_commandBuffer = std::exchange(other.m_commandBuffer, VK_NULL_HANDLE);
 		m_recordingError = std::move(other.m_recordingError);
 		m_error = std::move(other.m_error);
+		m_retained = std::move(other.m_retained);
 		return *this;
 	}
 
@@ -105,6 +106,7 @@ namespace acm::vulkan
 	acm::Error CommandBuffer::begin()
 	{
 		resetRecordingState();
+		m_retained.clear();
 		// A recording abandoned without end() (a caller returning early on an error) is
 		// still in the recording state, where vkBeginCommandBuffer is not allowed; reset it
 		// first. The pool is created with RESET_COMMAND_BUFFER_BIT.
@@ -157,6 +159,7 @@ namespace acm::vulkan
 			return fail("failed to begin rendering");
 		m_renderTarget = target;
 		m_renderingActive = true;
+		m_retained.keep(target);
 		return {};
 	}
 
@@ -204,17 +207,18 @@ namespace acm::vulkan
 		return {};
 	}
 
-	acm::Error CommandBuffer::bindPipeline(const Pipeline* pipeline)
+	acm::Error CommandBuffer::bindPipeline(const acm::Pipeline& pipeline)
 	{
 		if (acm::Error error = requireRecording("bindPipeline"))
 			return error;
+		const Pipeline* native = pipeline.backend();
 		// A rejected bind leaves no pipeline bound, so a following draw fails too.
-		if (!pipeline || !pipeline->vkPipeline())
+		if (!native || !native->vkPipeline())
 		{
 			forgetGraphicsPipeline();
 			return fail("invalid graphics pipeline");
 		}
-		if (&owner() != &pipeline->owner())
+		if (&owner() != &native->owner())
 		{
 			forgetGraphicsPipeline();
 			return fail("failed to bind graphics pipeline owned by another device");
@@ -222,36 +226,39 @@ namespace acm::vulkan
 		if (m_renderingActive)
 		{
 			const RenderTarget* target = m_renderTarget.backend();
-			if (!target || !pipeline->compatibleWith(*target))
+			if (!target || !native->compatibleWith(*target))
 			{
 				forgetGraphicsPipeline();
 				return fail("graphics pipeline is incompatible with active render target");
 			}
 		}
-		vkCmdBindPipeline(m_commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline->vkPipeline());
-		rememberGraphicsPipeline(*pipeline);
+		vkCmdBindPipeline(m_commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, native->vkPipeline());
+		rememberGraphicsPipeline(*native);
+		m_retained.keep(pipeline);
 		return {};
 	}
 
-	acm::Error CommandBuffer::bindDescriptorSet(const Pipeline* pipeline, const DescriptorSet* set, const uint32_t* dynamicOffset)
+	acm::Error CommandBuffer::bindDescriptorSet(const acm::Pipeline& pipeline, const acm::DescriptorSet& set, const uint32_t* dynamicOffset)
 	{
 		constexpr const char* call = "bindDescriptorSet";
 		if (acm::Error error = requireRecording(call))
 			return error;
-		if (!pipeline || !pipeline->vkLayout())
+		const Pipeline* nativePipeline = pipeline.backend();
+		const DescriptorSet* nativeSet = set.backend();
+		if (!nativePipeline || !nativePipeline->vkLayout())
 			return fail(callError(call, "invalid graphics pipeline"));
-		if (!set || !set->vkDescriptorSet())
+		if (!nativeSet || !nativeSet->vkDescriptorSet())
 			return fail(callError(call, "invalid descriptor set"));
-		if (&owner() != &pipeline->owner())
+		if (&owner() != &nativePipeline->owner())
 			return fail(callError(call, "pipeline is owned by another device"));
-		if (&owner() != &set->owner())
+		if (&owner() != &nativeSet->owner())
 			return fail(callError(call, "descriptor set is owned by another device"));
-		if (!pipeline->hasDescriptorLayout())
+		if (!nativePipeline->hasDescriptorLayout())
 			return fail(callError(call, "the pipeline was created without a descriptor layout"));
-		if (!pipeline->acceptsDescriptorSet(*set))
+		if (!nativePipeline->acceptsDescriptorSet(*nativeSet))
 			return fail(callError(call, "the descriptor set's layout does not match the pipeline's descriptor layout"));
 		const uint32_t dynamicOffsetCount = dynamicOffset ? 1u : 0u;
-		if (set->dynamicDescriptorCount() != dynamicOffsetCount)
+		if (nativeSet->dynamicDescriptorCount() != dynamicOffsetCount)
 			return fail(callError(call, dynamicOffset ? "a dynamic offset needs a set with exactly one UniformBufferDynamic descriptor"
 													  : "the set has UniformBufferDynamic descriptors; bind it with a dynamic offset"));
 		if (dynamicOffset)
@@ -262,11 +269,13 @@ namespace acm::vulkan
 				return fail(acm::Error(std::string(call) + ": dynamic offset " + std::to_string(offset) + " is not a multiple of minUniformBufferOffsetAlignment " + std::to_string(alignment)));
 			size_t range = 0;
 			size_t bufferSize = 0;
-			if (set->dynamicBufferExtent(range, bufferSize) && offset + range > bufferSize)
+			if (nativeSet->dynamicBufferExtent(range, bufferSize) && offset + range > bufferSize)
 				return fail(acm::Error(std::string(call) + ": dynamic offset " + std::to_string(offset) + " plus element size " + std::to_string(range) + " exceeds the buffer size " + std::to_string(bufferSize)));
 		}
-		const VkDescriptorSet descriptorSet = set->vkDescriptorSet();
-		vkCmdBindDescriptorSets(m_commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline->vkLayout(), 0, 1, &descriptorSet, dynamicOffsetCount, dynamicOffset);
+		const VkDescriptorSet descriptorSet = nativeSet->vkDescriptorSet();
+		vkCmdBindDescriptorSets(m_commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, nativePipeline->vkLayout(), 0, 1, &descriptorSet, dynamicOffsetCount, dynamicOffset);
+		m_retained.keep(pipeline);
+		m_retained.keep(set);
 		return {};
 	}
 
@@ -282,35 +291,39 @@ namespace acm::vulkan
 		return {};
 	}
 
-	acm::Error CommandBuffer::bindVertexBuffer(const Buffer* buffer)
+	acm::Error CommandBuffer::bindVertexBuffer(const acm::Buffer& buffer)
 	{
 		constexpr const char* call = "bindVertexBuffer";
 		if (acm::Error error = requireRecording(call))
 			return error;
-		if (!buffer || !buffer->vkBuffer())
+		const Buffer* native = buffer.backend();
+		if (!native || !native->vkBuffer())
 			return fail(callError(call, "invalid vertex buffer"));
-		if (&owner() != &buffer->owner())
+		if (&owner() != &native->owner())
 			return fail(callError(call, "vertex buffer is owned by another device"));
-		if (!(buffer->vkUsage() & VK_BUFFER_USAGE_VERTEX_BUFFER_BIT))
-			return fail(usageError(call, *buffer, "a vertex buffer; create it with BufferUsage::Vertex"));
-		const VkBuffer vkBuffer = buffer->vkBuffer();
+		if (!(native->vkUsage() & VK_BUFFER_USAGE_VERTEX_BUFFER_BIT))
+			return fail(usageError(call, *native, "a vertex buffer; create it with BufferUsage::Vertex"));
+		const VkBuffer vkBuffer = native->vkBuffer();
 		const VkDeviceSize offset = 0;
 		vkCmdBindVertexBuffers(m_commandBuffer, 0, 1, &vkBuffer, &offset);
+		m_retained.keep(buffer);
 		return {};
 	}
 
-	acm::Error CommandBuffer::bindIndexBuffer(const Buffer* buffer)
+	acm::Error CommandBuffer::bindIndexBuffer(const acm::Buffer& buffer)
 	{
 		constexpr const char* call = "bindIndexBuffer";
 		if (acm::Error error = requireRecording(call))
 			return error;
-		if (!buffer || !buffer->vkBuffer())
+		const Buffer* native = buffer.backend();
+		if (!native || !native->vkBuffer())
 			return fail(callError(call, "invalid index buffer"));
-		if (&owner() != &buffer->owner())
+		if (&owner() != &native->owner())
 			return fail(callError(call, "index buffer is owned by another device"));
-		if (!(buffer->vkUsage() & VK_BUFFER_USAGE_INDEX_BUFFER_BIT))
-			return fail(usageError(call, *buffer, "an index buffer; create it with BufferUsage::Index"));
-		vkCmdBindIndexBuffer(m_commandBuffer, buffer->vkBuffer(), 0, VK_INDEX_TYPE_UINT32);
+		if (!(native->vkUsage() & VK_BUFFER_USAGE_INDEX_BUFFER_BIT))
+			return fail(usageError(call, *native, "an index buffer; create it with BufferUsage::Index"));
+		vkCmdBindIndexBuffer(m_commandBuffer, native->vkBuffer(), 0, VK_INDEX_TYPE_UINT32);
+		m_retained.keep(buffer);
 		return {};
 	}
 
@@ -330,32 +343,36 @@ namespace acm::vulkan
 	// Transfer
 	// -----------------------------------------------------------------------------
 
-	acm::Error CommandBuffer::copyTextureToBuffer(const Texture* texture, const Buffer* buffer)
+	acm::Error CommandBuffer::copyTextureToBuffer(const acm::Texture& texture, const acm::Buffer& buffer)
 	{
 		constexpr const char* call = "copyTextureToBuffer";
 		if (acm::Error error = requireRecording(call))
 			return error;
+		const Texture* nativeTexture = texture.backend();
+		const Buffer* nativeBuffer = buffer.backend();
 		if (acm::Error error = requireOutsideRendering(call))
 			return error;
-		if (!texture || !texture->vkImage())
+		if (!nativeTexture || !nativeTexture->vkImage())
 			return fail(callError(call, "invalid texture"));
-		if (!buffer || !buffer->vkBuffer())
+		if (!nativeBuffer || !nativeBuffer->vkBuffer())
 			return fail(callError(call, "invalid buffer"));
-		if (&owner() != &texture->owner())
+		if (&owner() != &nativeTexture->owner())
 			return fail(callError(call, "texture is owned by another device"));
-		if (&owner() != &buffer->owner())
+		if (&owner() != &nativeBuffer->owner())
 			return fail(callError(call, "buffer is owned by another device"));
 		// Copies go through the color aspect, so depth formats (and Undefined) are out.
-		const size_t texelSize = isDepthFormat(texture->format()) ? 0 : bytesPerPixel(texture->format());
+		const size_t texelSize = isDepthFormat(nativeTexture->format()) ? 0 : bytesPerPixel(nativeTexture->format());
 		if (texelSize == 0)
 			return fail(callError(call, "only color textures can be copied to a buffer"));
-		if (!(buffer->vkUsage() & VK_BUFFER_USAGE_TRANSFER_DST_BIT))
-			return fail(usageError(call, *buffer, "a transfer destination; create it with BufferUsage::TransferDst"));
-		const acm::Extent2D extent = texture->extent();
+		if (!(nativeBuffer->vkUsage() & VK_BUFFER_USAGE_TRANSFER_DST_BIT))
+			return fail(usageError(call, *nativeBuffer, "a transfer destination; create it with BufferUsage::TransferDst"));
+		const acm::Extent2D extent = nativeTexture->extent();
 		const size_t required = size_t(extent.width) * extent.height * texelSize;
-		if (buffer->size() < required)
-			return fail(acm::Error(std::string(call) + ": buffer is too small (" + std::to_string(buffer->size()) + " bytes, the texture needs " + std::to_string(required) + ")"));
-		texture->recordCopyToBuffer(m_commandBuffer, *buffer);
+		if (nativeBuffer->size() < required)
+			return fail(acm::Error(std::string(call) + ": buffer is too small (" + std::to_string(nativeBuffer->size()) + " bytes, the texture needs " + std::to_string(required) + ")"));
+		nativeTexture->recordCopyToBuffer(m_commandBuffer, *nativeBuffer);
+		m_retained.keep(texture);
+		m_retained.keep(buffer);
 		return {};
 	}
 
@@ -363,48 +380,54 @@ namespace acm::vulkan
 	// Compute
 	// -----------------------------------------------------------------------------
 
-	acm::Error CommandBuffer::bindComputePipeline(const ComputePipeline* pipeline)
+	acm::Error CommandBuffer::bindComputePipeline(const acm::ComputePipeline& pipeline)
 	{
 		constexpr const char* call = "bindComputePipeline";
 		if (acm::Error error = requireRecording(call))
 			return error;
-		if (!pipeline || !pipeline->vkPipeline())
+		const ComputePipeline* native = pipeline.backend();
+		if (!native || !native->vkPipeline())
 		{
 			m_computePipelineBound = false;
 			return fail(callError(call, "invalid compute pipeline"));
 		}
-		if (&owner() != &pipeline->owner())
+		if (&owner() != &native->owner())
 		{
 			m_computePipelineBound = false;
 			return fail(callError(call, "compute pipeline is owned by another device"));
 		}
-		vkCmdBindPipeline(m_commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline->vkPipeline());
+		vkCmdBindPipeline(m_commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, native->vkPipeline());
 		m_computePipelineBound = true;
-		m_computePipelinePushConstantBytes = pipeline->pushConstantBytes();
+		m_computePipelinePushConstantBytes = native->pushConstantBytes();
+		m_retained.keep(pipeline);
 		return {};
 	}
 
-	acm::Error CommandBuffer::bindComputeDescriptorSet(const ComputePipeline* pipeline, const DescriptorSet* set)
+	acm::Error CommandBuffer::bindComputeDescriptorSet(const acm::ComputePipeline& pipeline, const acm::DescriptorSet& set)
 	{
 		constexpr const char* call = "bindComputeDescriptorSet";
 		if (acm::Error error = requireRecording(call))
 			return error;
-		if (!pipeline || !pipeline->vkLayout())
+		const ComputePipeline* nativePipeline = pipeline.backend();
+		const DescriptorSet* nativeSet = set.backend();
+		if (!nativePipeline || !nativePipeline->vkLayout())
 			return fail(callError(call, "invalid compute pipeline"));
-		if (!set || !set->vkDescriptorSet())
+		if (!nativeSet || !nativeSet->vkDescriptorSet())
 			return fail(callError(call, "invalid descriptor set"));
-		if (&owner() != &pipeline->owner())
+		if (&owner() != &nativePipeline->owner())
 			return fail(callError(call, "compute pipeline is owned by another device"));
-		if (&owner() != &set->owner())
+		if (&owner() != &nativeSet->owner())
 			return fail(callError(call, "descriptor set is owned by another device"));
-		if (!pipeline->hasDescriptorLayout())
+		if (!nativePipeline->hasDescriptorLayout())
 			return fail(callError(call, "the compute pipeline was created without a descriptor layout"));
-		if (!pipeline->acceptsDescriptorSet(*set))
+		if (!nativePipeline->acceptsDescriptorSet(*nativeSet))
 			return fail(callError(call, "the descriptor set's layout does not match the compute pipeline's descriptor layout"));
-		if (set->dynamicDescriptorCount() != 0)
+		if (nativeSet->dynamicDescriptorCount() != 0)
 			return fail(callError(call, "the set has UniformBufferDynamic descriptors, which a compute bind gives no offset"));
-		const VkDescriptorSet descriptorSet = set->vkDescriptorSet();
-		vkCmdBindDescriptorSets(m_commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline->vkLayout(), 0, 1, &descriptorSet, 0, nullptr);
+		const VkDescriptorSet descriptorSet = nativeSet->vkDescriptorSet();
+		vkCmdBindDescriptorSets(m_commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, nativePipeline->vkLayout(), 0, 1, &descriptorSet, 0, nullptr);
+		m_retained.keep(pipeline);
+		m_retained.keep(set);
 		return {};
 	}
 
@@ -430,33 +453,37 @@ namespace acm::vulkan
 	// Push constants
 	// -----------------------------------------------------------------------------
 
-	acm::Error CommandBuffer::pushConstants(const Pipeline* pipeline, const void* data, size_t bytes)
+	acm::Error CommandBuffer::pushConstants(const acm::Pipeline& pipeline, const void* data, size_t bytes)
 	{
 		constexpr const char* call = "pushConstants";
 		if (acm::Error error = requireRecording(call))
 			return error;
-		if (!pipeline || !pipeline->vkLayout())
+		const Pipeline* native = pipeline.backend();
+		if (!native || !native->vkLayout())
 			return fail(callError(call, "invalid graphics pipeline"));
-		if (&owner() != &pipeline->owner())
+		if (&owner() != &native->owner())
 			return fail(callError(call, "pipeline is owned by another device"));
-		if (acm::Error error = pushConstantsError(data, bytes, pipeline->pushConstantBytes()))
+		if (acm::Error error = pushConstantsError(data, bytes, native->pushConstantBytes()))
 			return fail(std::move(error));
-		recordPushConstants(pipeline->vkLayout(), data, uint32_t(bytes));
+		recordPushConstants(native->vkLayout(), data, uint32_t(bytes));
+		m_retained.keep(pipeline);
 		return {};
 	}
 
-	acm::Error CommandBuffer::pushConstants(const ComputePipeline* pipeline, const void* data, size_t bytes)
+	acm::Error CommandBuffer::pushConstants(const acm::ComputePipeline& pipeline, const void* data, size_t bytes)
 	{
 		constexpr const char* call = "pushConstants";
 		if (acm::Error error = requireRecording(call))
 			return error;
-		if (!pipeline || !pipeline->vkLayout())
+		const ComputePipeline* native = pipeline.backend();
+		if (!native || !native->vkLayout())
 			return fail(callError(call, "invalid compute pipeline"));
-		if (&owner() != &pipeline->owner())
+		if (&owner() != &native->owner())
 			return fail(callError(call, "compute pipeline is owned by another device"));
-		if (acm::Error error = pushConstantsError(data, bytes, pipeline->pushConstantBytes()))
+		if (acm::Error error = pushConstantsError(data, bytes, native->pushConstantBytes()))
 			return fail(std::move(error));
-		recordPushConstants(pipeline->vkLayout(), data, uint32_t(bytes));
+		recordPushConstants(native->vkLayout(), data, uint32_t(bytes));
+		m_retained.keep(pipeline);
 		return {};
 	}
 
@@ -464,18 +491,19 @@ namespace acm::vulkan
 	// Synchronization
 	// -----------------------------------------------------------------------------
 
-	acm::Error CommandBuffer::bufferBarrier(const Buffer* buffer, acm::ShaderStage srcStage, acm::ShaderStage dstStage)
+	acm::Error CommandBuffer::bufferBarrier(const acm::Buffer& buffer, acm::ShaderStage srcStage, acm::ShaderStage dstStage)
 	{
 		constexpr const char* call = "bufferBarrier";
 		if (acm::Error error = requireRecording(call))
 			return error;
+		const Buffer* native = buffer.backend();
 		// Without dynamicRenderingLocalRead a pipeline barrier is not allowed inside a
 		// vkCmdBeginRendering scope.
 		if (acm::Error error = requireOutsideRendering(call))
 			return error;
-		if (!buffer || !buffer->vkBuffer())
+		if (!native || !native->vkBuffer())
 			return fail(callError(call, "invalid buffer"));
-		if (&owner() != &buffer->owner())
+		if (&owner() != &native->owner())
 			return fail(callError(call, "buffer is owned by another device"));
 		if (uint32_t(srcStage) == 0 || uint32_t(dstStage) == 0)
 			return fail(callError(call, "source and destination stages must be non-empty"));
@@ -487,35 +515,53 @@ namespace acm::vulkan
 		barrier.dstAccessMask = VK_ACCESS_2_SHADER_READ_BIT | VK_ACCESS_2_SHADER_WRITE_BIT;
 		barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
 		barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-		barrier.buffer = buffer->vkBuffer();
+		barrier.buffer = native->vkBuffer();
 		barrier.size = VK_WHOLE_SIZE;
 		VkDependencyInfo dependency = {};
 		dependency.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
 		dependency.bufferMemoryBarrierCount = 1;
 		dependency.pBufferMemoryBarriers = &barrier;
 		vkCmdPipelineBarrier2(m_commandBuffer, &dependency);
+		m_retained.keep(buffer);
 		return {};
 	}
 
-	acm::Error CommandBuffer::transitionImage(const Texture* texture, acm::ImageLayout from, acm::ImageLayout to, const acm::ShaderStage* stages)
+	acm::Error CommandBuffer::transitionImage(const acm::Texture& texture, acm::ImageLayout from, acm::ImageLayout to, const acm::ShaderStage* stages)
 	{
 		constexpr const char* call = "transitionImage";
 		if (acm::Error error = requireRecording(call))
 			return error;
+		const Texture* native = texture.backend();
 		if (acm::Error error = requireOutsideRendering(call))
 			return error;
-		if (!texture || !texture->vkImage())
+		if (!native || !native->vkImage())
 			return fail(callError(call, "invalid texture"));
-		if (&owner() != &texture->owner())
+		if (&owner() != &native->owner())
 			return fail(callError(call, "texture is owned by another device"));
-		if (isDepthFormat(texture->format()))
+		if (isDepthFormat(native->format()))
 			return fail(callError(call, "depth textures are not supported"));
 		if (to == acm::ImageLayout::Undefined)
 			return fail(callError(call, "cannot transition to ImageLayout::Undefined"));
 		if (stages && uint32_t(*stages) == 0)
 			return fail(callError(call, "stages must be non-empty"));
-		texture->recordTransition(m_commandBuffer, from, to, stages);
+		native->recordTransition(m_commandBuffer, from, to, stages);
+		m_retained.keep(texture);
 		return {};
+	}
+
+	// -----------------------------------------------------------------------------
+	// Submission
+	// -----------------------------------------------------------------------------
+
+	void CommandBuffer::markTexturesWritten() const
+	{
+		for (const acm::RenderTarget& target : m_retained.held<acm::RenderTarget>())
+		{
+			if (const Texture* texture = target.texture().backend())
+				texture->markWritten();
+		}
+		for (const acm::Texture& texture : m_retained.held<acm::Texture>())
+			texture.backend()->markWritten();
 	}
 
 	// -----------------------------------------------------------------------------
@@ -627,6 +673,7 @@ namespace acm::vulkan
 		Device* owner = std::exchange(m_owner, nullptr);
 		if (owner && commandPool && commandBuffer)
 			vkFreeCommandBuffers(owner->vkDevice(), commandPool, 1, &commandBuffer);
+		m_retained.release();
 		m_pool.reset();
 	}
 

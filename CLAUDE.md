@@ -74,9 +74,10 @@ Do not break these. Each is explained in [docs/ARCHITECTURE.md](docs/ARCHITECTUR
   made from it. Reset children before their root. An adopted surface's native window must
   outlive the `acm::Surface`.
 - A resource that needs another keeps it alive by retaining its public wrapper (a
-  `RenderTarget` its texture, a `DescriptorSet` what was written into it). Command buffers
-  do **not** retain what they record: keep recorded resources alive until `render()` or
-  `submitSync()` returns.
+  `RenderTarget` its texture, a `DescriptorSet` what was written into it). A command buffer
+  retains what is recorded into it until it is begun again, so a caller may drop its own
+  handle once the recording call returns. What is recorded raw through `interop` is not
+  retained: keep that alive until the frame is submitted.
 
 **Threading**
 
@@ -96,6 +97,10 @@ Do not break these. Each is explained in [docs/ARCHITECTURE.md](docs/ARCHITECTUR
 - No backend payload destructor may run while the queue mutex is held: collect garbage
   after unlocking, and bound collection by a serial known to be complete (only `~Device`
   collects everything).
+- A collection sweeps owners before what they own and destroys each kind before it sweeps
+  the next, so one pass frees a dropped chain to its end. A new resource kind is swept above
+  every kind it holds. A payload destructor never calls `waitIdle()`, which would start a
+  collection inside one: it waits without collecting.
 
 **Errors and fallbacks**
 
@@ -243,7 +248,8 @@ CPU device); see [docs/ROUGH-EDGES.md](docs/ROUGH-EDGES.md).
 include/archimedes/      public API: acm*.h, archimedes.h (umbrella), acmVulkanInterop.h (the
                          one Vulkan seam), acmBackend.h (backend aliases), acmLog.h (log messages)
 src/acm*.cpp             public wrapper methods (backend-neutral)
-private/archimedes/      ResourcePool.h, DeferredDestroyQueue.h, Platform*.h, backendAPI.h
+private/archimedes/      ResourcePool.h, DeferredDestroyQueue.h, RetainList.h, Platform*.h,
+                         backendAPI.h
 private/archimedes/vulkan/, src/vulkan/
                          the Vulkan backend, one owner per resource; Device owns pools, queue,
                          deferred destruction and the MemoryAllocator (Memory.h)

@@ -113,21 +113,21 @@ namespace acm
 	Error CommandBuffer::bindPipeline(const Pipeline& pipeline)
 	{
 		if (auto* resource = m_resource.access())
-			return resource->bindPipeline(pipeline.backend());
+			return resource->bindPipeline(pipeline);
 		return invalid("bindPipeline");
 	}
 
 	Error CommandBuffer::bindDescriptorSet(const Pipeline& pipeline, const DescriptorSet& set)
 	{
 		if (auto* resource = m_resource.access())
-			return resource->bindDescriptorSet(pipeline.backend(), set.backend(), nullptr);
+			return resource->bindDescriptorSet(pipeline, set, nullptr);
 		return invalid("bindDescriptorSet");
 	}
 
 	Error CommandBuffer::bindDescriptorSet(const Pipeline& pipeline, const DescriptorSet& set, uint32_t dynamicOffset)
 	{
 		if (auto* resource = m_resource.access())
-			return resource->bindDescriptorSet(pipeline.backend(), set.backend(), &dynamicOffset);
+			return resource->bindDescriptorSet(pipeline, set, &dynamicOffset);
 		return invalid("bindDescriptorSet");
 	}
 
@@ -141,14 +141,14 @@ namespace acm
 	Error CommandBuffer::bindVertexBuffer(const Buffer& buffer)
 	{
 		if (auto* resource = m_resource.access())
-			return resource->bindVertexBuffer(buffer.backend());
+			return resource->bindVertexBuffer(buffer);
 		return invalid("bindVertexBuffer");
 	}
 
 	Error CommandBuffer::bindIndexBuffer(const Buffer& buffer)
 	{
 		if (auto* resource = m_resource.access())
-			return resource->bindIndexBuffer(buffer.backend());
+			return resource->bindIndexBuffer(buffer);
 		return invalid("bindIndexBuffer");
 	}
 
@@ -166,7 +166,7 @@ namespace acm
 	Error CommandBuffer::copyTextureToBuffer(const Texture& texture, const Buffer& buffer)
 	{
 		if (auto* resource = m_resource.access())
-			return resource->copyTextureToBuffer(texture.backend(), buffer.backend());
+			return resource->copyTextureToBuffer(texture, buffer);
 		return invalid("copyTextureToBuffer");
 	}
 
@@ -177,14 +177,14 @@ namespace acm
 	Error CommandBuffer::bindComputePipeline(const ComputePipeline& pipeline)
 	{
 		if (auto* resource = m_resource.access())
-			return resource->bindComputePipeline(pipeline.backend());
+			return resource->bindComputePipeline(pipeline);
 		return invalid("bindComputePipeline");
 	}
 
 	Error CommandBuffer::bindComputeDescriptorSet(const ComputePipeline& pipeline, const DescriptorSet& set)
 	{
 		if (auto* resource = m_resource.access())
-			return resource->bindComputeDescriptorSet(pipeline.backend(), set.backend());
+			return resource->bindComputeDescriptorSet(pipeline, set);
 		return invalid("bindComputeDescriptorSet");
 	}
 
@@ -202,14 +202,14 @@ namespace acm
 	Error CommandBuffer::pushConstants(const Pipeline& pipeline, const void* data, size_t bytes)
 	{
 		if (auto* resource = m_resource.access())
-			return resource->pushConstants(pipeline.backend(), data, bytes);
+			return resource->pushConstants(pipeline, data, bytes);
 		return invalid("pushConstants");
 	}
 
 	Error CommandBuffer::pushConstants(const ComputePipeline& pipeline, const void* data, size_t bytes)
 	{
 		if (auto* resource = m_resource.access())
-			return resource->pushConstants(pipeline.backend(), data, bytes);
+			return resource->pushConstants(pipeline, data, bytes);
 		return invalid("pushConstants");
 	}
 
@@ -220,21 +220,21 @@ namespace acm
 	Error CommandBuffer::bufferBarrier(const Buffer& buffer, ShaderStage srcStage, ShaderStage dstStage)
 	{
 		if (auto* resource = m_resource.access())
-			return resource->bufferBarrier(buffer.backend(), srcStage, dstStage);
+			return resource->bufferBarrier(buffer, srcStage, dstStage);
 		return invalid("bufferBarrier");
 	}
 
 	Error CommandBuffer::transitionImage(const Texture& texture, ImageLayout from, ImageLayout to)
 	{
 		if (auto* resource = m_resource.access())
-			return resource->transitionImage(texture.backend(), from, to, nullptr);
+			return resource->transitionImage(texture, from, to, nullptr);
 		return invalid("transitionImage");
 	}
 
 	Error CommandBuffer::transitionImage(const Texture& texture, ImageLayout from, ImageLayout to, ShaderStage stages)
 	{
 		if (auto* resource = m_resource.access())
-			return resource->transitionImage(texture.backend(), from, to, &stages);
+			return resource->transitionImage(texture, from, to, &stages);
 		return invalid("transitionImage");
 	}
 

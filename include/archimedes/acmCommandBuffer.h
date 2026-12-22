@@ -38,14 +38,10 @@ namespace acm
 	// [[nodiscard]], while begin(), end() and error() are. Check a recording call on its own
 	// when a later call depends on it: a draw does not check what was bound before it.
 	//
-	// Lifetime. A command buffer does not retain the resources recorded into it (buffers,
-	// textures, pipelines, descriptor sets, render targets). Destroying a dropped resource
-	// is deferred only past submissions already made, so a resource whose last wrapper is
-	// dropped after it was recorded but before that recording is submitted can be
-	// destroyed (by any garbage collection, on any thread) before the GPU uses it. Keep
-	// every recorded resource alive until Renderer::render() or Device::submitSync()
-	// returns. What is written into a DescriptorSet is the exception: the set retains it,
-	// so keeping the set alive is enough.
+	// Lifetime. A command buffer keeps the resources recorded into it (buffers, textures,
+	// pipelines, descriptor sets and what was written into them, render targets) alive until
+	// it is begun again, or until its last handle goes. A caller may drop its own handle to
+	// one as soon as the call that recorded it returns. A rejected call keeps nothing.
 	class CommandBuffer
 	{
 	public:

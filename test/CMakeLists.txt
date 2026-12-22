@@ -12,6 +12,8 @@ add_executable(test-${PROJECT_NAME}
     test_handles.cpp
     test_resource_pool.cpp
     test_deferred_destroy_queue.cpp
+    test_retain_list.cpp
+    test_collection.cpp
     test_instance.cpp
     test_device.cpp
     test_surface.cpp
