@@ -62,7 +62,7 @@ descriptors, ...) run anywhere with a graphics queue.
 | Render targets | `test_texture.cpp` (render-to-texture readback), `test_depth.cpp` (rejection, compare ops, a non-depth pipeline on a depth target), `test_msaa.cpp` (resolved edges, per-sample shading) |
 | Resources | `test_buffer.cpp` (heap by usage, write validation), `test_allocator.cpp` (block sharing, buffer/texture separation), `test_texture_upload.cpp` (upload and its validation), `test_mipmap.cpp` (generated top mip, levels limited to what upload can generate), `test_sampler.cpp`, `test_anisotropy.cpp` |
 | Descriptors | `test_vertexbuffer.cpp`, `test_uniform.cpp`, `test_dynamic_uniform.cpp`, `test_descriptors.cpp` (storage buffer, multi-stage uniform, arrays, sampled image, write validation, retention after the caller drops its wrappers), `test_storage_image.cpp` |
-| Compute | `test_compute.cpp` (a dispatch fills a storage buffer; a barrier carries a compute write into a fragment read in one command buffer; a target finished for compute is drawn, read and drawn again round after round in one command buffer; `transitionImage` told the stages orders compute writes against compute samples of one image; push constants reach each dispatch recorded after them, and are one block shared with a graphics pipeline; a fill reaches a whole buffer, is retained, and is ordered against the dispatches and draws around it with no barrier by hand) |
+| Compute | `test_compute.cpp` (a dispatch fills a storage buffer; a barrier carries a compute write into a fragment read in one command buffer; a target finished for compute is drawn, read and drawn again round after round in one command buffer; `transitionImage` told the stages orders compute writes against compute samples of one image; push constants reach each dispatch recorded after them, and are one block shared with a graphics pipeline; a fill reaches a whole buffer, is retained, and is ordered against the dispatches and draws around it with no barrier by hand, and leaves the dispatch after it its descriptor set) |
 | Diagnostics | `test_diagnostics.cpp` (per-instance log handlers, the missing-layer warning, the validation harness), `test_fallback_warnings.cpp` (one warning per fallback: wireframe, line width, sample shading, anisotropy, mipmapped depth, clamped sample count) |
 
 ctest reports a Catch2 SKIP as passed. Run the binary directly to see which assertions ran.
@@ -96,6 +96,13 @@ Under `ARCHIMEDES_SANITIZE=thread` the binary reads [test/tsan.supp](../test/tsa
 itself, so ctest, test discovery and direct runs all apply it without `TSAN_OPTIONS`. It
 suppresses only frames in the uninstrumented SwiftShader library; do not add `acm::`
 suppressions.
+
+**MoltenVK without a residency set.** MoltenVK 1.4.1 keeps one Metal compute encoder across
+pipeline barriers where it has no residency set (before macOS 15, or a GPU below family Apple6),
+and starts a new one at each barrier where it has. Only the first shows the lost descriptor set of
+[ROUGH-EDGES.md](ROUGH-EDGES.md), and no `MVK_CONFIG` setting selects it. To run the suite that way
+on a newer Mac, insert (`DYLD_INSERT_LIBRARIES`) a small library that replaces the Metal device
+class's `newResidencySetWithDescriptor:error:` with one that returns nil.
 
 **Sandboxed macOS.** A sandboxed automation process may be denied Metal access on an Apple
 Silicon host that has it. MoltenVK then reports `VK_ERROR_INCOMPATIBLE_DRIVER` ("Metal is

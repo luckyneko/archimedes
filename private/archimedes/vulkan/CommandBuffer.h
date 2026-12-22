@@ -120,6 +120,8 @@ namespace acm::vulkan
 		acm::Error requirePushConstants(const char* call, uint32_t declared);
 		// Records a barrier over the whole of `buffer`, from one use of it to another.
 		void recordBufferBarrier(const acm::vulkan::Buffer& buffer, VkPipelineStageFlags2 srcStage, VkAccessFlags2 srcAccess, VkPipelineStageFlags2 dstStage, VkAccessFlags2 dstAccess);
+		// Binds the compute descriptor set the recording last bound, if it has one.
+		void recordComputeDescriptorSet();
 		acm::Error fail(const char* message);
 		acm::Error fail(acm::Error error);
 		acm::Error requireRecording(const char* call);
@@ -145,6 +147,10 @@ namespace acm::vulkan
 		uint32_t m_graphicsPipelinePushConstantBytes{0};
 		uint32_t m_computePipelinePushConstantBytes{0};
 		uint32_t m_pushConstantBytesPushed{0};
+		// The last compute descriptor set bound since begin() and the layout it was bound with,
+		// for fillBuffer() to bind again. m_retained keeps both alive.
+		VkDescriptorSet m_computeDescriptorSet{VK_NULL_HANDLE};
+		VkPipelineLayout m_computeDescriptorSetLayout{VK_NULL_HANDLE};
 		VkCommandBuffer m_commandBuffer{VK_NULL_HANDLE};
 		// What the current recording uses.
 		acm::RetainList<acm::Buffer, acm::Texture, acm::Pipeline, acm::ComputePipeline, acm::DescriptorSet, acm::RenderTarget> m_retained;

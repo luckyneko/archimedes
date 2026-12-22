@@ -439,7 +439,9 @@ before it, into the transfer stage, and out of it to those stages. `bufferBarrie
 shader stages, so no barrier by hand reaches a fill, and none is needed. It takes no other usage,
 since what reads those is not a shader: a `Vertex` buffer's reader is the input assembler, a
 `TransferDst` one's the host. A `Storage` buffer has `TRANSFER_DST` for the fill alone, and
-`copyTextureToBuffer`, which orders nothing against shaders, refuses one.
+`copyTextureToBuffer`, which orders nothing against shaders, refuses one. A fill leaves the
+bound compute pipeline, descriptor set and push constants as they were: it binds the set again
+itself, because MoltenVK 1.4.1 can lose it ([ROUGH-EDGES.md](ROUGH-EDGES.md)).
 
 Each barrier archimedes records runs from the stage that produced an image to the stage
 that consumes it. A dependency chained through a stage that no command between the two

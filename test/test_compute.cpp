@@ -15,6 +15,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -283,12 +284,37 @@ TEST_CASE("a barrier feeds compute output into a graphics read in one command bu
 	REQUIRE(b < 60);
 }
 
+// What one half of the case below holds after `rounds` rounds, counted by what wrote it, so a
+// failure's log says which command was lost or ran out of turn.
+static std::string whatWrote(const uint32_t* values, uint32_t first, uint32_t count, uint32_t rounds)
+{
+	size_t lastRun = 0, earlierRun = 0, fill = 0, fillBefore = 0, other = 0;
+	for (uint32_t i = first; i < first + count; ++i)
+	{
+		const uint32_t round = (values[i] - i) >> 24;
+		const bool run = values[i] == (round << 24) + i && round >= 1 && round <= rounds;
+		if (values[i] == rounds)
+			++fill;
+		else if (values[i] == ~rounds)
+			++fillBefore;
+		else if (run)
+			++(round == rounds ? lastRun : earlierRun);
+		else
+			++other;
+	}
+	return std::to_string(lastRun) + " words of the last round's dispatches, " + std::to_string(earlierRun) + " of an earlier round's, " +
+		   std::to_string(fill) + " of the last fill, " + std::to_string(fillBefore) + " of the fill before it, " + std::to_string(other) + " of anything else";
+}
+
 // A fill between two dispatches, round after round in one command buffer with no barrier by
 // hand: it must run after the dispatch before it, which wrote every word, and before the one
-// after it, which writes the first half again. So the half only the fill touched last holds
-// its word, and the other half the last dispatch's run. Without the barrier into the fill it
-// fails on MoltenVK 1.4.1. Without the one out of it, or with one in that forgets an earlier
-// fill, neither MoltenVK nor SwiftShader shows it: only synchronization validation would.
+// after it, which writes the first half again with the set and constants bound before the fill.
+// So the half only the fill touched last holds its word, and the other half the last dispatch's
+// run. A first half full of the fill's word is a dispatch that lost its descriptor set:
+// MoltenVK 1.4.1 does that where it has no residency set (docs/ROUGH-EDGES.md), unless
+// fillBuffer binds the set again. Taking away either of the fill's barriers has not failed this
+// case on MoltenVK: the case below fails without the one into the fill, and only synchronization
+// validation would show the one out of it.
 TEST_CASE("a fill is ordered against the dispatches around it", "[acm][gpu]")
 {
 	acm::Instance instance = acmtest::createInstance();
@@ -336,6 +362,8 @@ TEST_CASE("a fill is ordered against the dispatches around it", "[acm][gpu]")
 		dispatched += values[i] == (kRounds << 24) + i;
 		filled += values[kHalf + i] == kRounds;
 	}
+	INFO("the half dispatched last holds " << whatWrote(values, 0, kHalf, kRounds));
+	INFO("the half filled last holds " << whatWrote(values, kHalf, kHalf, kRounds));
 	storage.unmap();
 	CHECK(dispatched == kHalf);
 	CHECK(filled == kHalf);

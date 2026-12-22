@@ -83,6 +83,8 @@ namespace acm::vulkan
 		m_graphicsPipelinePushConstantBytes = std::exchange(other.m_graphicsPipelinePushConstantBytes, 0u);
 		m_computePipelinePushConstantBytes = std::exchange(other.m_computePipelinePushConstantBytes, 0u);
 		m_pushConstantBytesPushed = std::exchange(other.m_pushConstantBytesPushed, 0u);
+		m_computeDescriptorSet = std::exchange(other.m_computeDescriptorSet, VK_NULL_HANDLE);
+		m_computeDescriptorSetLayout = std::exchange(other.m_computeDescriptorSetLayout, VK_NULL_HANDLE);
 		m_commandBuffer = std::exchange(other.m_commandBuffer, VK_NULL_HANDLE);
 		m_recordingError = std::move(other.m_recordingError);
 		m_error = std::move(other.m_error);
@@ -403,6 +405,9 @@ namespace acm::vulkan
 		recordBufferBarrier(*native, shaders | VK_PIPELINE_STAGE_2_TRANSFER_BIT, shaderAccess | VK_ACCESS_2_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
 		vkCmdFillBuffer(m_commandBuffer, native->vkBuffer(), 0, VK_WHOLE_SIZE, word);
 		recordBufferBarrier(*native, VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT, shaders, shaderAccess);
+		// Vulkan keeps the bound set across a fill. MoltenVK 1.4.1 loses it when the fill and the
+		// next dispatch share a Metal encoder (docs/ROUGH-EDGES.md), so it is bound again.
+		recordComputeDescriptorSet();
 		m_retained.keep(buffer);
 		return {};
 	}
@@ -455,8 +460,9 @@ namespace acm::vulkan
 			return fail(callError(call, "the descriptor set's layout does not match the compute pipeline's descriptor layout"));
 		if (nativeSet->dynamicDescriptorCount() != 0)
 			return fail(callError(call, "the set has UniformBufferDynamic descriptors, which a compute bind gives no offset"));
-		const VkDescriptorSet descriptorSet = nativeSet->vkDescriptorSet();
-		vkCmdBindDescriptorSets(m_commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, nativePipeline->vkLayout(), 0, 1, &descriptorSet, 0, nullptr);
+		m_computeDescriptorSet = nativeSet->vkDescriptorSet();
+		m_computeDescriptorSetLayout = nativePipeline->vkLayout();
+		recordComputeDescriptorSet();
 		m_retained.keep(pipeline);
 		m_retained.keep(set);
 		return {};
@@ -641,6 +647,12 @@ namespace acm::vulkan
 		vkCmdPipelineBarrier2(m_commandBuffer, &dependency);
 	}
 
+	void CommandBuffer::recordComputeDescriptorSet()
+	{
+		if (m_computeDescriptorSet)
+			vkCmdBindDescriptorSets(m_commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, m_computeDescriptorSetLayout, 0, 1, &m_computeDescriptorSet, 0, nullptr);
+	}
+
 	acm::Error CommandBuffer::fail(const char* message)
 	{
 		return fail(acm::Error(message));
@@ -698,6 +710,8 @@ namespace acm::vulkan
 		m_computePipelineBound = false;
 		m_computePipelinePushConstantBytes = 0;
 		m_pushConstantBytesPushed = 0;
+		m_computeDescriptorSet = VK_NULL_HANDLE;
+		m_computeDescriptorSetLayout = VK_NULL_HANDLE;
 		forgetGraphicsPipeline();
 	}
 

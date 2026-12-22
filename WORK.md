@@ -232,7 +232,12 @@ under real memory pressure this renderer doesn't generate. **Don't build specula
 - **Buffer fills** — `CommandBuffer::fillBuffer(buffer, word, stages)`, for a `Storage` buffer,
   ordered against the shader stages it names. Asked for by lain's renderer, which zeroes its sums
   between pictures and had a compute shader for it. Proved by `test_compute.cpp` and
-  `test_recording_errors.cpp`.
+  `test_recording_errors.cpp`. It binds the compute descriptor set again after the fill: on
+  CI's macOS runner a dispatch after a fill wrote nothing, because MoltenVK 1.4.1 had lost its set
+  (docs/ROUGH-EDGES.md). Reproduced on Apple Silicon by making the Metal device refuse
+  MoltenVK a residency set, where the case fails every time without the second bind and passes
+  with it. Of the fill's barriers, removing the one in fails the drawing case on MoltenVK with a
+  residency set; removing the one out fails nothing there.
 - **Sampled images** — `DescriptorType::SampledImage`, `DescriptorSet::setSampledImage` and
   `acm::interop::descriptorSet`, so an external renderer (lain's ImGui GUI) can bind a
   descriptor Archimedes owns and defers destroying. Proved by `test_descriptors.cpp`.

@@ -48,6 +48,8 @@ namespace acm::interop
 	acm::Surface adoptSurface(acm::Instance& inst, VkSurfaceKHR surface);
 
 	// Resource handles — valid while the resource is.
+	// Archimedes does not see what is recorded through this one: CommandBuffer::fillBuffer binds
+	// again the compute descriptor set last bound through acm, over one bound here since.
 	VkCommandBuffer commandBuffer(const acm::CommandBuffer& cmd);
 	VkImageView imageView(const acm::Texture& tex);
 	// A descriptor set for an external renderer to bind (ImGui's ImTextureID is one). It is
