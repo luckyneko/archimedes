@@ -319,7 +319,7 @@ namespace acm::vulkan
 			case acm::BufferUsage::Staging:
 				return VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
 			case acm::BufferUsage::Storage:
-				return VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
+				return VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT; // for fillBuffer
 		}
 		assert(false && "acm::vulkan::toVk: invalid acm::BufferUsage");
 		return 0;

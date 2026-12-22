@@ -229,6 +229,10 @@ under real memory pressure this renderer doesn't generate. **Don't build specula
   tiles into one command buffer with one descriptor set a material, pushing a view and an object
   index a draw and a tile index a dispatch. Proved by `test_pipeline.cpp`, `test_compute.cpp`,
   `test_recording_errors.cpp` and `test_device.cpp`.
+- **Buffer fills** — `CommandBuffer::fillBuffer(buffer, word, stages)`, for a `Storage` buffer,
+  ordered against the shader stages it names. Asked for by lain's renderer, which zeroes its sums
+  between pictures and had a compute shader for it. Proved by `test_compute.cpp` and
+  `test_recording_errors.cpp`.
 - **Sampled images** — `DescriptorType::SampledImage`, `DescriptorSet::setSampledImage` and
   `acm::interop::descriptorSet`, so an external renderer (lain's ImGui GUI) can bind a
   descriptor Archimedes owns and defers destroying. Proved by `test_descriptors.cpp`.

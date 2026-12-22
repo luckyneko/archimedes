@@ -372,7 +372,7 @@ rejected for:
 
 - an invalid or stale argument, or one owned by another device;
 - recording before `begin()` or after `end()`;
-- copies, barriers, transitions and dispatches inside a rendering scope, and a second
+- copies, fills, barriers, transitions and dispatches inside a rendering scope, and a second
   `beginRendering` while one is open;
 - a draw without an active target and a compatible bound pipeline, or a pipeline whose
   target signature (color format, depth format, sample count) does not match the active
@@ -381,16 +381,17 @@ rejected for:
   built without a descriptor layout, a dynamic-offset count that does not match the set's
   `UniformBufferDynamic` count, a misaligned or out-of-range offset, or a compute set with
   dynamic descriptors;
-- a buffer bind, a readback copy or a compute descriptor bind whose resource has the wrong
-  usage or layout (a vertex bind needs a `Vertex` buffer, a compute bind a set from the
+- a buffer bind, a readback copy, a fill or a compute descriptor bind whose resource has the
+  wrong usage or layout (a vertex bind needs a `Vertex` buffer, a compute bind a set from the
   compute pipeline's layout);
 - `pushConstants` to a pipeline that declared none, of more bytes than it declared, or of
   anything but a non-zero multiple of 4 bytes from non-null data;
 - a draw or `dispatch` whose bound pipeline declared more push-constant bytes than have been
   pushed since `begin()`;
 - `dispatch` with no compute pipeline bound or past `maxComputeWorkGroupCount`, a readback
-  buffer smaller than width × height × texel size, empty barrier stages, a transition to
-  `ImageLayout::Undefined` or of a depth texture, a zero viewport extent.
+  buffer smaller than width × height × texel size, a fill of a buffer that is not whole
+  words, empty barrier or fill stages, a transition to `ImageLayout::Undefined` or of a depth
+  texture, a zero viewport extent.
 
 `begin()` on a buffer left recording resets it first; `end()` closes a scope left open and
 reports it. `Device::submitSync(record)` records into a transient command buffer, returns
@@ -431,6 +432,14 @@ image barrier over a neutral `ImageLayout` (`Undefined`, `General`, `ShaderReadO
 the transfer stage; a shader layout's (`General`, `ShaderReadOnly`) is the `ShaderStage` set
 given, or without one, compute for `General` and fragment for `ShaderReadOnly`. There is no
 automatic layout tracking.
+
+`fillBuffer(buffer, word, stages)` fills a `Storage` buffer on the device, and is the one call
+that records its own barriers: from the shader stages that use the buffer, and from any fill
+before it, into the transfer stage, and out of it to those stages. `bufferBarrier` names only
+shader stages, so no barrier by hand reaches a fill, and none is needed. It takes no other usage,
+since what reads those is not a shader: a `Vertex` buffer's reader is the input assembler, a
+`TransferDst` one's the host. A `Storage` buffer has `TRANSFER_DST` for the fill alone, and
+`copyTextureToBuffer`, which orders nothing against shaders, refuses one.
 
 Each barrier archimedes records runs from the stage that produced an image to the stage
 that consumes it. A dependency chained through a stage that no command between the two

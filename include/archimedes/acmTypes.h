@@ -262,7 +262,7 @@ namespace acm
 		Uniform,
 		TransferDst,
 		Staging,
-		Storage, // host-visible storage buffer — shader read/write, CPU-mappable
+		Storage, // host-visible storage buffer — shader read/write, CPU-mappable, and what CommandBuffer::fillBuffer fills
 	};
 
 	// The kinds of resource a descriptor binding can point at: a uniform buffer

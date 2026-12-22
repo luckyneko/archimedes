@@ -84,6 +84,7 @@ namespace acm::vulkan
 
 		// Transfer
 		acm::Error copyTextureToBuffer(const acm::Texture& texture, const acm::Buffer& buffer);
+		acm::Error fillBuffer(const acm::Buffer& buffer, uint32_t word, acm::ShaderStage stages);
 
 		// Compute
 		acm::Error bindComputePipeline(const acm::ComputePipeline& pipeline);
@@ -117,6 +118,8 @@ namespace acm::vulkan
 		// Rejects `call` while its bound pipeline reads more push-constant bytes (`declared`)
 		// than have been pushed since begin().
 		acm::Error requirePushConstants(const char* call, uint32_t declared);
+		// Records a barrier over the whole of `buffer`, from one use of it to another.
+		void recordBufferBarrier(const acm::vulkan::Buffer& buffer, VkPipelineStageFlags2 srcStage, VkAccessFlags2 srcAccess, VkPipelineStageFlags2 dstStage, VkAccessFlags2 dstAccess);
 		acm::Error fail(const char* message);
 		acm::Error fail(acm::Error error);
 		acm::Error requireRecording(const char* call);

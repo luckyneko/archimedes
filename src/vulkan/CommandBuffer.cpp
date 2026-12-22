@@ -364,7 +364,9 @@ namespace acm::vulkan
 		const size_t texelSize = isDepthFormat(nativeTexture->format()) ? 0 : bytesPerPixel(nativeTexture->format());
 		if (texelSize == 0)
 			return fail(callError(call, "only color textures can be copied to a buffer"));
-		if (!(nativeBuffer->vkUsage() & VK_BUFFER_USAGE_TRANSFER_DST_BIT))
+		// A Storage buffer is a transfer destination for fillBuffer alone, which orders itself
+		// against the shaders that use one. Nothing orders a copy against them.
+		if (!(nativeBuffer->vkUsage() & VK_BUFFER_USAGE_TRANSFER_DST_BIT) || nativeBuffer->usage() == acm::BufferUsage::Storage)
 			return fail(usageError(call, *nativeBuffer, "a transfer destination; create it with BufferUsage::TransferDst"));
 		const acm::Extent2D extent = nativeTexture->extent();
 		const size_t required = size_t(extent.width) * extent.height * texelSize;
@@ -372,6 +374,35 @@ namespace acm::vulkan
 			return fail(acm::Error(std::string(call) + ": buffer is too small (" + std::to_string(nativeBuffer->size()) + " bytes, the texture needs " + std::to_string(required) + ")"));
 		nativeTexture->recordCopyToBuffer(m_commandBuffer, *nativeBuffer);
 		m_retained.keep(texture);
+		m_retained.keep(buffer);
+		return {};
+	}
+
+	acm::Error CommandBuffer::fillBuffer(const acm::Buffer& buffer, uint32_t word, acm::ShaderStage stages)
+	{
+		constexpr const char* call = "fillBuffer";
+		if (acm::Error error = requireRecording(call))
+			return error;
+		const Buffer* native = buffer.backend();
+		if (acm::Error error = requireOutsideRendering(call))
+			return error;
+		if (!native || !native->vkBuffer())
+			return fail(callError(call, "invalid buffer"));
+		if (&owner() != &native->owner())
+			return fail(callError(call, "buffer is owned by another device"));
+		if (native->usage() != acm::BufferUsage::Storage)
+			return fail(usageError(call, *native, "one to fill; create it with BufferUsage::Storage"));
+		if (native->size() % 4 != 0)
+			return fail(callError(call, "the buffer's size must be a multiple of 4 bytes"));
+		if (uint32_t(stages) == 0)
+			return fail(callError(call, "stages must be non-empty"));
+		constexpr VkAccessFlags2 shaderAccess = VK_ACCESS_2_SHADER_READ_BIT | VK_ACCESS_2_SHADER_WRITE_BIT;
+		const VkPipelineStageFlags2 shaders = toVkPipelineStage(stages);
+		// A fill before this one is waited for directly: its own barrier ends at `stages`, and
+		// MoltenVK drops a dependency chained through a stage nothing between uses.
+		recordBufferBarrier(*native, shaders | VK_PIPELINE_STAGE_2_TRANSFER_BIT, shaderAccess | VK_ACCESS_2_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
+		vkCmdFillBuffer(m_commandBuffer, native->vkBuffer(), 0, VK_WHOLE_SIZE, word);
+		recordBufferBarrier(*native, VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT, shaders, shaderAccess);
 		m_retained.keep(buffer);
 		return {};
 	}
@@ -507,21 +538,8 @@ namespace acm::vulkan
 			return fail(callError(call, "buffer is owned by another device"));
 		if (uint32_t(srcStage) == 0 || uint32_t(dstStage) == 0)
 			return fail(callError(call, "source and destination stages must be non-empty"));
-		VkBufferMemoryBarrier2 barrier = {};
-		barrier.sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER_2;
-		barrier.srcStageMask = toVkPipelineStage(srcStage);
-		barrier.srcAccessMask = VK_ACCESS_2_SHADER_READ_BIT | VK_ACCESS_2_SHADER_WRITE_BIT;
-		barrier.dstStageMask = toVkPipelineStage(dstStage);
-		barrier.dstAccessMask = VK_ACCESS_2_SHADER_READ_BIT | VK_ACCESS_2_SHADER_WRITE_BIT;
-		barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-		barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-		barrier.buffer = native->vkBuffer();
-		barrier.size = VK_WHOLE_SIZE;
-		VkDependencyInfo dependency = {};
-		dependency.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
-		dependency.bufferMemoryBarrierCount = 1;
-		dependency.pBufferMemoryBarriers = &barrier;
-		vkCmdPipelineBarrier2(m_commandBuffer, &dependency);
+		constexpr VkAccessFlags2 access = VK_ACCESS_2_SHADER_READ_BIT | VK_ACCESS_2_SHADER_WRITE_BIT;
+		recordBufferBarrier(*native, toVkPipelineStage(srcStage), access, toVkPipelineStage(dstStage), access);
 		m_retained.keep(buffer);
 		return {};
 	}
@@ -602,6 +620,25 @@ namespace acm::vulkan
 		if (m_pushConstantBytesPushed >= declared)
 			return {};
 		return fail(acm::Error(std::string(call) + ": the bound pipeline reads " + std::to_string(declared) + " bytes of push constants and " + std::to_string(m_pushConstantBytesPushed) + " have been pushed since begin(); call pushConstants first"));
+	}
+
+	void CommandBuffer::recordBufferBarrier(const Buffer& buffer, VkPipelineStageFlags2 srcStage, VkAccessFlags2 srcAccess, VkPipelineStageFlags2 dstStage, VkAccessFlags2 dstAccess)
+	{
+		VkBufferMemoryBarrier2 barrier = {};
+		barrier.sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER_2;
+		barrier.srcStageMask = srcStage;
+		barrier.srcAccessMask = srcAccess;
+		barrier.dstStageMask = dstStage;
+		barrier.dstAccessMask = dstAccess;
+		barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+		barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+		barrier.buffer = buffer.vkBuffer();
+		barrier.size = VK_WHOLE_SIZE;
+		VkDependencyInfo dependency = {};
+		dependency.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
+		dependency.bufferMemoryBarrierCount = 1;
+		dependency.pBufferMemoryBarriers = &barrier;
+		vkCmdPipelineBarrier2(m_commandBuffer, &dependency);
 	}
 
 	acm::Error CommandBuffer::fail(const char* message)

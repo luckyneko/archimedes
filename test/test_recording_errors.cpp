@@ -180,6 +180,8 @@ TEST_CASE("recording calls reject invalid arguments with a sticky error", "[acm]
 		requireRejected(s, cmd, true, "rendering scope", [&](acm::CommandBuffer& c)
 						{ c.bufferBarrier(s.storage, acm::ShaderStage::Compute, acm::ShaderStage::Fragment); });
 		requireRejected(s, cmd, true, "rendering scope", [&](acm::CommandBuffer& c)
+						{ c.fillBuffer(s.storage, 0, acm::ShaderStage::Compute); });
+		requireRejected(s, cmd, true, "rendering scope", [&](acm::CommandBuffer& c)
 						{ c.dispatch(1); });
 	}
 
@@ -198,6 +200,15 @@ TEST_CASE("recording calls reject invalid arguments with a sticky error", "[acm]
 						{ c.bufferBarrier(acm::Buffer{}, acm::ShaderStage::Compute, acm::ShaderStage::Vertex); });
 		requireRejected(s, cmd, false, "stage", [&](acm::CommandBuffer& c)
 						{ c.bufferBarrier(s.storage, acm::ShaderStage(0), acm::ShaderStage::Vertex); });
+		requireRejected(s, cmd, false, "buffer", [&](acm::CommandBuffer& c)
+						{ c.fillBuffer(acm::Buffer{}, 0, acm::ShaderStage::Compute); });
+		requireRejected(s, cmd, false, "stages", [&](acm::CommandBuffer& c)
+						{ c.fillBuffer(s.storage, 0, acm::ShaderStage(0)); });
+		// A fill writes whole words.
+		acm::Buffer partWord = device.createBuffer(6, acm::BufferUsage::Storage);
+		REQUIRE(partWord.valid());
+		requireRejected(s, cmd, false, "multiple of 4", [&](acm::CommandBuffer& c)
+						{ c.fillBuffer(partWord, 0, acm::ShaderStage::Compute); });
 		requireRejected(s, cmd, false, "texture", [&](acm::CommandBuffer& c)
 						{ c.transitionImage(acm::Texture{}, acm::ImageLayout::Undefined, acm::ImageLayout::General); });
 		requireRejected(s, cmd, false, "Undefined", [&](acm::CommandBuffer& c)
@@ -215,12 +226,18 @@ TEST_CASE("recording calls reject invalid arguments with a sticky error", "[acm]
 						{ c.bindIndexBuffer(s.storage); });
 		requireRejected(s, cmd, true, "BufferUsage::Index", [&](acm::CommandBuffer& c)
 						{ c.bindIndexBuffer(s.readback); });
-		// Storage (and Uniform) buffers are not transfer destinations; 4096 bytes of Storage
+		// A texture is not copied into a Storage (or Uniform) buffer; 4096 bytes of Storage
 		// would be large enough, so the usage is what fails.
 		acm::Buffer bigStorage = device.createBuffer(size_t(kSize) * kSize * 4, acm::BufferUsage::Storage);
 		REQUIRE(bigStorage.valid());
 		requireRejected(s, cmd, false, "transfer destination", [&](acm::CommandBuffer& c)
 						{ c.copyTextureToBuffer(s.color, bigStorage); });
+		// Only a Storage buffer is filled: a fill is ordered against shaders, not against what
+		// else reads the others.
+		requireRejected(s, cmd, false, "BufferUsage::Uniform", [&](acm::CommandBuffer& c)
+						{ c.fillBuffer(s.uniform, 0, acm::ShaderStage::Fragment); });
+		requireRejected(s, cmd, false, "BufferUsage::TransferDst", [&](acm::CommandBuffer& c)
+						{ c.fillBuffer(s.readback, 0, acm::ShaderStage::Compute); });
 
 		// What a usage does map to is accepted: vertex and index buffers are transfer
 		// destinations too, since their writes are staged.
@@ -457,6 +474,8 @@ TEST_CASE("recording rejects resources owned by another device", "[acm][gpu]")
 					{ c.copyTextureToBuffer(o.color, s.readback); });
 	requireRejected(s, cmd, false, "another device", [&](acm::CommandBuffer& c)
 					{ c.bufferBarrier(o.storage, acm::ShaderStage::Compute, acm::ShaderStage::Vertex); });
+	requireRejected(s, cmd, false, "another device", [&](acm::CommandBuffer& c)
+					{ c.fillBuffer(o.storage, 0, acm::ShaderStage::Compute); });
 	requireRejected(s, cmd, false, "another device", [&](acm::CommandBuffer& c)
 					{ c.transitionImage(o.color, acm::ImageLayout::Undefined, acm::ImageLayout::General); });
 	requireRejected(s, cmd, false, "another device", [&](acm::CommandBuffer& c)

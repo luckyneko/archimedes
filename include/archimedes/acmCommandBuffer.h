@@ -96,6 +96,12 @@ namespace acm
 		// width x height x texel-size bytes. For offscreen rendering, create the target with
 		// RenderTargetFinish::CopySrc so endRendering leaves the texture ready to copy.
 		acm::Error copyTextureToBuffer(const acm::Texture& texture, const acm::Buffer& buffer);
+		// Records, outside a rendering scope, a fill of the whole of a BufferUsage::Storage
+		// buffer, of a multiple of 4 bytes, with `word` over and over. `stages` (non-empty) are
+		// the shader stages that use the buffer: the fill waits for what they recorded before it
+		// and for a fill before it, and what they record after it sees it, with no bufferBarrier
+		// between, within one command buffer and across queue-ordered submissions.
+		acm::Error fillBuffer(const acm::Buffer& buffer, uint32_t word, acm::ShaderStage stages);
 
 		// Compute
 		// Compute commands are recorded outside a rendering scope, or in a renderer

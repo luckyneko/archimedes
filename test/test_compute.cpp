@@ -14,6 +14,7 @@
 #include <catch2/catch_all.hpp>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <utility>
 #include <vector>
 
@@ -280,6 +281,162 @@ TEST_CASE("a barrier feeds compute output into a graphics read in one command bu
 	REQUIRE(g > 200);
 	REQUIRE(r < 60);
 	REQUIRE(b < 60);
+}
+
+// A fill between two dispatches, round after round in one command buffer with no barrier by
+// hand: it must run after the dispatch before it, which wrote every word, and before the one
+// after it, which writes the first half again. So the half only the fill touched last holds
+// its word, and the other half the last dispatch's run. Without the barrier into the fill it
+// fails on MoltenVK 1.4.1. Without the one out of it, or with one in that forgets an earlier
+// fill, neither MoltenVK nor SwiftShader shows it: only synchronization validation would.
+TEST_CASE("a fill is ordered against the dispatches around it", "[acm][gpu]")
+{
+	acm::Instance instance = acmtest::createInstance();
+	acmtest::requireInstance(instance);
+	uint32_t queueIndex = 0;
+	const acm::DeviceInfo* gpu = acmtest::selectGraphicsDevice(instance, queueIndex);
+	acm::Device device = instance.createDevice(*gpu, queueIndex);
+	REQUIRE(device.valid());
+
+	constexpr uint32_t kHalf = 64 * 4096;
+	acm::Buffer storage = device.createBuffer(2 * kHalf * sizeof(uint32_t), acm::BufferUsage::Storage);
+	REQUIRE(storage.valid());
+	acm::DescriptorSetLayout layout = device.createDescriptorSetLayout({
+		{0, acm::DescriptorType::StorageBuffer, acm::ShaderStage::Compute},
+	});
+	acm::DescriptorSet descriptors = device.createDescriptorSet(layout);
+	REQUIRE_FALSE(descriptors.setBuffer(0, storage));
+	acm::ComputePipelineConfig config;
+	config.pushConstantBytes = 2 * sizeof(uint32_t);
+	acm::ComputePipeline pipeline = device.createComputePipeline(device.createShader(acmtest::pushFillSpirv()), layout, config);
+	REQUIRE(pipeline.valid());
+
+	constexpr uint32_t kRounds = 8;
+	REQUIRE_FALSE(device.submitSync([&](acm::CommandBuffer& cmd)
+									{
+										cmd.bindComputePipeline(pipeline);
+										cmd.bindComputeDescriptorSet(pipeline, descriptors);
+										for (uint32_t round = 1; round <= kRounds; ++round)
+										{
+											const uint32_t push[2] = {0, round << 24};
+											cmd.pushConstants(pipeline, push, sizeof(push));
+											cmd.dispatch(2 * kHalf / 64);
+											cmd.fillBuffer(storage, ~round, acm::ShaderStage::Compute); // and before the fill after it
+											cmd.fillBuffer(storage, round, acm::ShaderStage::Compute);
+											cmd.dispatch(kHalf / 64);
+											cmd.bufferBarrier(storage, acm::ShaderStage::Compute, acm::ShaderStage::Compute);
+										} }));
+
+	const auto* values = static_cast<const uint32_t*>(storage.map());
+	REQUIRE(values != nullptr);
+	size_t dispatched = 0;
+	size_t filled = 0;
+	for (uint32_t i = 0; i < kHalf; ++i)
+	{
+		dispatched += values[i] == (kRounds << 24) + i;
+		filled += values[kHalf + i] == kRounds;
+	}
+	storage.unmap();
+	CHECK(dispatched == kHalf);
+	CHECK(filled == kHalf);
+}
+
+// The same against a fragment shader's reads: each round fills one buffer with its own shade
+// and draws a target from it, so a target of another round's shade is a fill that ran ahead of
+// the drawing before it, or a drawing that ran ahead of its fill.
+TEST_CASE("a fill is ordered against the draws around it", "[acm][gpu]")
+{
+	acm::Instance instance = acmtest::createInstance();
+	acmtest::requireInstance(instance);
+	uint32_t queueIndex = 0;
+	const acm::DeviceInfo* gpu = acmtest::selectGraphicsDevice(instance, queueIndex);
+	acm::Device device = instance.createDevice(*gpu, queueIndex);
+	REQUIRE(device.valid());
+
+	constexpr uint32_t kSize = 256;
+	constexpr uint32_t kRounds = 6;
+	const acm::Extent2D extent{kSize, kSize};
+	acm::Buffer storage = device.createBuffer(4 * sizeof(float), acm::BufferUsage::Storage);
+	acm::DescriptorSetLayout layout = device.createDescriptorSetLayout({
+		{0, acm::DescriptorType::StorageBuffer, acm::ShaderStage::Fragment},
+	});
+	acm::DescriptorSet descriptors = device.createDescriptorSet(layout);
+	REQUIRE_FALSE(descriptors.setBuffer(0, storage));
+	std::vector<acm::RenderTarget> targets;
+	for (uint32_t round = 0; round < kRounds; ++round)
+	{
+		targets.push_back(device.createRenderTarget(device.createTexture(acm::Format::B8G8R8A8_Unorm, extent)));
+		REQUIRE(targets.back().valid());
+	}
+	acm::PipelineConfig config;
+	config.descriptorLayout = layout;
+	acm::Pipeline pipeline = device.createPipeline(acm::PipelineShaders{device.createShader(acmtest::fullscreenVertSpirv()), device.createShader(acmtest::storageReadFragSpirv())}, targets[0], config);
+	REQUIRE(pipeline.valid());
+
+	REQUIRE_FALSE(device.submitSync([&](acm::CommandBuffer& cmd)
+									{
+										for (uint32_t round = 0; round < kRounds; ++round)
+										{
+											const float shade = float(40 * (round + 1)) / 255.0f;
+											uint32_t word = 0;
+											std::memcpy(&word, &shade, sizeof(word));
+											cmd.fillBuffer(storage, word, acm::ShaderStage::Fragment);
+											cmd.beginRendering(targets[round]);
+											cmd.setViewportAndScissor(extent);
+											cmd.bindPipeline(pipeline);
+											cmd.bindDescriptorSet(pipeline, descriptors);
+											cmd.draw(3, 32);
+											cmd.endRendering();
+										} }));
+
+	for (uint32_t round = 0; round < kRounds; ++round)
+	{
+		std::vector<uint8_t> pixels(size_t(kSize) * kSize * 4);
+		REQUIRE_FALSE(targets[round].texture().download(pixels.data(), pixels.size()));
+		size_t wrong = 0;
+		for (const uint8_t channel : pixels)
+			wrong += channel != 40 * (round + 1);
+		INFO("round " << round);
+		CHECK(wrong == 0);
+	}
+}
+
+// The word lands in every word of the buffer, and the recording keeps the buffer it fills: the
+// allocator gives one this large a block of its own, so the block count says it still lives.
+TEST_CASE("a fill keeps the buffer it fills and reaches all of it", "[acm][gpu]")
+{
+	acm::Instance instance = acmtest::createInstance();
+	acmtest::requireInstance(instance);
+	uint32_t queueIndex = 0;
+	const acm::DeviceInfo* gpu = acmtest::selectGraphicsDevice(instance, queueIndex);
+	acm::Device device = instance.createDevice(*gpu, queueIndex);
+	REQUIRE(device.valid());
+	acm::CommandPool pool = device.createCommandPool();
+	acm::CommandBuffer cmd = pool.allocate();
+
+	constexpr size_t kLarge = size_t(65) << 20;
+	acm::Buffer storage = device.createBuffer(kLarge, acm::BufferUsage::Storage);
+	const auto* values = static_cast<const uint32_t*>(storage.map());
+	REQUIRE(values != nullptr);
+	REQUIRE_FALSE(cmd.begin());
+	cmd.fillBuffer(storage, 0xDEADBEEFu, acm::ShaderStage::Compute);
+	REQUIRE_FALSE(cmd.end());
+
+	SECTION("reaches all of it")
+	{
+		REQUIRE_FALSE(device.submitSync(cmd));
+		size_t wrong = 0;
+		for (size_t i = 0; i < kLarge / sizeof(uint32_t); ++i)
+			wrong += values[i] != 0xDEADBEEFu;
+		CHECK(wrong == 0);
+	}
+	SECTION("keeps it")
+	{
+		storage.reset();
+		device.waitIdle();
+		REQUIRE(device.createBuffer(kLarge, acm::BufferUsage::Storage).valid());
+		CHECK(device.memoryBlockCount() == 2);
+	}
 }
 
 // A compute read ordered against what wrote its image, round after round in one command

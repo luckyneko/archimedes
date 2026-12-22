@@ -170,6 +170,13 @@ namespace acm
 		return invalid("copyTextureToBuffer");
 	}
 
+	Error CommandBuffer::fillBuffer(const Buffer& buffer, uint32_t word, ShaderStage stages)
+	{
+		if (auto* resource = m_resource.access())
+			return resource->fillBuffer(buffer, word, stages);
+		return invalid("fillBuffer");
+	}
+
 	// -----------------------------------------------------------------------------
 	// Compute
 	// -----------------------------------------------------------------------------
