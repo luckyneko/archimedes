@@ -18,6 +18,7 @@
 #include "archimedes/vulkan/RenderTarget.h"
 #include "archimedes/vulkan/Texture.h"
 
+#include <algorithm>
 #include <string>
 #include <utility>
 
@@ -79,6 +80,9 @@ namespace acm::vulkan
 		m_graphicsPipelineColorFormat = std::exchange(other.m_graphicsPipelineColorFormat, VK_FORMAT_UNDEFINED);
 		m_graphicsPipelineDepthFormat = std::exchange(other.m_graphicsPipelineDepthFormat, VK_FORMAT_UNDEFINED);
 		m_graphicsPipelineSampleCount = std::exchange(other.m_graphicsPipelineSampleCount, VK_SAMPLE_COUNT_1_BIT);
+		m_graphicsPipelinePushConstantBytes = std::exchange(other.m_graphicsPipelinePushConstantBytes, 0u);
+		m_computePipelinePushConstantBytes = std::exchange(other.m_computePipelinePushConstantBytes, 0u);
+		m_pushConstantBytesPushed = std::exchange(other.m_pushConstantBytesPushed, 0u);
 		m_commandBuffer = std::exchange(other.m_commandBuffer, VK_NULL_HANDLE);
 		m_recordingError = std::move(other.m_recordingError);
 		m_error = std::move(other.m_error);
@@ -272,6 +276,8 @@ namespace acm::vulkan
 			return error;
 		if (!m_renderTarget.valid() || !m_graphicsPipelineBound)
 			return fail("draw requires an active render target and a compatible graphics pipeline");
+		if (acm::Error error = requirePushConstants("draw", m_graphicsPipelinePushConstantBytes))
+			return error;
 		vkCmdDraw(m_commandBuffer, vertexCount, instanceCount, firstVertex, firstInstance);
 		return {};
 	}
@@ -314,6 +320,8 @@ namespace acm::vulkan
 			return error;
 		if (!m_renderTarget.valid() || !m_graphicsPipelineBound)
 			return fail("indexed draw requires an active render target and a compatible graphics pipeline");
+		if (acm::Error error = requirePushConstants("drawIndexed", m_graphicsPipelinePushConstantBytes))
+			return error;
 		vkCmdDrawIndexed(m_commandBuffer, indexCount, instanceCount, firstIndex, vertexOffset, firstInstance);
 		return {};
 	}
@@ -372,6 +380,7 @@ namespace acm::vulkan
 		}
 		vkCmdBindPipeline(m_commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline->vkPipeline());
 		m_computePipelineBound = true;
+		m_computePipelinePushConstantBytes = pipeline->pushConstantBytes();
 		return {};
 	}
 
@@ -408,10 +417,46 @@ namespace acm::vulkan
 			return error;
 		if (!m_computePipelineBound)
 			return fail(callError(call, "requires a bound compute pipeline"));
+		if (acm::Error error = requirePushConstants(call, m_computePipelinePushConstantBytes))
+			return error;
 		const uint32_t* maxGroups = owner().properties().limits.maxComputeWorkGroupCount;
 		if (groupsX > maxGroups[0] || groupsY > maxGroups[1] || groupsZ > maxGroups[2])
 			return fail(acm::Error(std::string(call) + ": group count (" + std::to_string(groupsX) + ", " + std::to_string(groupsY) + ", " + std::to_string(groupsZ) + ") exceeds the device's maxComputeWorkGroupCount (" + std::to_string(maxGroups[0]) + ", " + std::to_string(maxGroups[1]) + ", " + std::to_string(maxGroups[2]) + ")"));
 		vkCmdDispatch(m_commandBuffer, groupsX, groupsY, groupsZ);
+		return {};
+	}
+
+	// -----------------------------------------------------------------------------
+	// Push constants
+	// -----------------------------------------------------------------------------
+
+	acm::Error CommandBuffer::pushConstants(const Pipeline* pipeline, const void* data, size_t bytes)
+	{
+		constexpr const char* call = "pushConstants";
+		if (acm::Error error = requireRecording(call))
+			return error;
+		if (!pipeline || !pipeline->vkLayout())
+			return fail(callError(call, "invalid graphics pipeline"));
+		if (&owner() != &pipeline->owner())
+			return fail(callError(call, "pipeline is owned by another device"));
+		if (acm::Error error = pushConstantsError(data, bytes, pipeline->pushConstantBytes()))
+			return fail(std::move(error));
+		recordPushConstants(pipeline->vkLayout(), data, uint32_t(bytes));
+		return {};
+	}
+
+	acm::Error CommandBuffer::pushConstants(const ComputePipeline* pipeline, const void* data, size_t bytes)
+	{
+		constexpr const char* call = "pushConstants";
+		if (acm::Error error = requireRecording(call))
+			return error;
+		if (!pipeline || !pipeline->vkLayout())
+			return fail(callError(call, "invalid compute pipeline"));
+		if (&owner() != &pipeline->owner())
+			return fail(callError(call, "compute pipeline is owned by another device"));
+		if (acm::Error error = pushConstantsError(data, bytes, pipeline->pushConstantBytes()))
+			return fail(std::move(error));
+		recordPushConstants(pipeline->vkLayout(), data, uint32_t(bytes));
 		return {};
 	}
 
@@ -487,6 +532,32 @@ namespace acm::vulkan
 		return acm::Error(std::string(call) + ": a BufferUsage::" + bufferUsageName(buffer.usage()) + " buffer cannot be used as " + needs);
 	}
 
+	acm::Error CommandBuffer::pushConstantsError(const void* data, size_t bytes, uint32_t declared)
+	{
+		if (declared == 0)
+			return callError("pushConstants", "the pipeline was created without push constants");
+		if (!data || bytes == 0 || bytes % 4 != 0)
+			return callError("pushConstants", "push a non-zero multiple of 4 bytes, from non-null data");
+		if (bytes > declared)
+			return acm::Error("pushConstants: " + std::to_string(bytes) + " bytes exceed the " + std::to_string(declared) + " the pipeline declared");
+		return {};
+	}
+
+	void CommandBuffer::recordPushConstants(VkPipelineLayout layout, const void* data, uint32_t bytes)
+	{
+		// Every stage of the device's range, so each of them reads these bytes: the block is
+		// one, whichever pipeline it was pushed through.
+		vkCmdPushConstants(m_commandBuffer, layout, owner().pushConstantRange().stageFlags, 0, bytes, data);
+		m_pushConstantBytesPushed = std::max(m_pushConstantBytesPushed, bytes);
+	}
+
+	acm::Error CommandBuffer::requirePushConstants(const char* call, uint32_t declared)
+	{
+		if (m_pushConstantBytesPushed >= declared)
+			return {};
+		return fail(acm::Error(std::string(call) + ": the bound pipeline reads " + std::to_string(declared) + " bytes of push constants and " + std::to_string(m_pushConstantBytesPushed) + " have been pushed since begin(); call pushConstants first"));
+	}
+
 	acm::Error CommandBuffer::fail(const char* message)
 	{
 		return fail(acm::Error(message));
@@ -524,6 +595,7 @@ namespace acm::vulkan
 		m_graphicsPipelineColorFormat = pipeline.colorFormat();
 		m_graphicsPipelineDepthFormat = pipeline.depthFormat();
 		m_graphicsPipelineSampleCount = pipeline.sampleCount();
+		m_graphicsPipelinePushConstantBytes = pipeline.pushConstantBytes();
 	}
 
 	void CommandBuffer::forgetGraphicsPipeline()
@@ -532,6 +604,7 @@ namespace acm::vulkan
 		m_graphicsPipelineColorFormat = VK_FORMAT_UNDEFINED;
 		m_graphicsPipelineDepthFormat = VK_FORMAT_UNDEFINED;
 		m_graphicsPipelineSampleCount = VK_SAMPLE_COUNT_1_BIT;
+		m_graphicsPipelinePushConstantBytes = 0;
 	}
 
 	void CommandBuffer::resetRecordingState()
@@ -540,6 +613,8 @@ namespace acm::vulkan
 		m_renderTarget.reset();
 		m_renderingActive = false;
 		m_computePipelineBound = false;
+		m_computePipelinePushConstantBytes = 0;
+		m_pushConstantBytesPushed = 0;
 		forgetGraphicsPipeline();
 	}
 

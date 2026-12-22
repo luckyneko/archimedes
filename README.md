@@ -4,7 +4,7 @@ C++17 Vulkan-based 2D/3D renderer
 Archimedes is an early-stage renderer built as a static library. It currently targets a
 small, explicit `acm::` API over Vulkan 1.3: swapchain rendering, offscreen
 render-to-texture, texture upload/sampling, vertex/index/uniform/storage buffers,
-descriptor sets, dynamic uniforms, depth, MSAA, mipmaps, compute pipelines, and a live
+descriptor sets, dynamic uniforms, push constants, depth, MSAA, mipmaps, compute pipelines, and a live
 testbed. macOS runs through MoltenVK; the repo vendors the Vulkan runtime pieces needed
 by runnable targets, so no system install is required for the normal build. A **CPU
 device** (SwiftShader, a CPU implementation of Vulkan) can be staged beside every runnable
@@ -128,8 +128,8 @@ runs (Apple Silicon and Windows). A GPU test skips only for a capability its dev
   drawn.
 - Texture upload, mip generation, trilinear sampling, anisotropic sampling, storage
   images, descriptor arrays, and alpha blending.
-- Vertex/index buffers, uniform buffers, dynamic uniform buffers, storage buffers, depth,
-  MSAA, wireframe/wide-line state, and configurable pipeline state.
+- Vertex/index buffers, uniform buffers, dynamic uniform buffers, storage buffers, push
+  constants, depth, MSAA, wireframe/wide-line state, and configurable pipeline state.
 - Compute pipelines and a renderer pre-pass for compute/barriers/transitions before the
   draw pass.
 - Named pipeline-state presets for default, 3D mesh, 2D sprite, and wireframe setups.

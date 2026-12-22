@@ -202,6 +202,15 @@ namespace acm::vulkan
 		return size_t(properties().limits.minUniformBufferOffsetAlignment);
 	}
 
+	VkPushConstantRange Device::pushConstantRange() const
+	{
+		const uint32_t limit = properties().limits.maxPushConstantsSize;
+		VkPushConstantRange range = {};
+		range.stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_COMPUTE_BIT;
+		range.size = limit - limit % 4; // a range's size is a multiple of 4
+		return range;
+	}
+
 	// -----------------------------------------------------------------------------
 	// Synchronization
 	// -----------------------------------------------------------------------------
@@ -429,14 +438,14 @@ namespace acm::vulkan
 		return acm::Pipeline(std::move(inserted.resource));
 	}
 
-	acm::ComputePipeline Device::createComputePipeline(const acm::Shader& compute, const acm::DescriptorSetLayout& layout)
+	acm::ComputePipeline Device::createComputePipeline(const acm::Shader& compute, const acm::DescriptorSetLayout& layout, const acm::ComputePipelineConfig& config)
 	{
 		if (!compute.valid() || &compute.backend()->owner() != this)
 			return acm::ComputePipeline(acm::Error("failed to create compute pipeline from invalid shader"));
 		if (layout.valid() && &layout.backend()->owner() != this)
 			return acm::ComputePipeline(acm::Error("failed to create compute pipeline from invalid descriptor layout"));
-		auto inserted = emplaceResource(m_computePipelines, [this, &compute, &layout]
-										{ return ComputePipeline(*this, compute, layout); });
+		auto inserted = emplaceResource(m_computePipelines, [this, &compute, &layout, &config]
+										{ return ComputePipeline(*this, compute, layout, config); });
 		if (!inserted.valid())
 			return acm::ComputePipeline(constructionError(std::move(inserted.error), "failed to create compute pipeline"));
 		return acm::ComputePipeline(std::move(inserted.resource));

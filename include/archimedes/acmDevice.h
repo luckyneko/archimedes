@@ -61,6 +61,7 @@ namespace acm
 		// resources it reads/writes (a storage buffer, an optional uniform). Record
 		// bindComputePipeline -> bindComputeDescriptorSet -> dispatch, then submit.
 		acm::ComputePipeline createComputePipeline(const acm::Shader& compute, const acm::DescriptorSetLayout& layout);
+		acm::ComputePipeline createComputePipeline(const acm::Shader& compute, const acm::DescriptorSetLayout& layout, const acm::ComputePipelineConfig& config);
 		acm::CommandPool createCommandPool();
 		acm::Renderer createRenderer(const acm::SwapChain& swapChain);
 		// TextureConfig::mipmapped (color only) gives the texture a full mip chain that Texture::upload

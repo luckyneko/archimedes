@@ -60,7 +60,14 @@ namespace acm::vulkan
 			m_error = acm::Error("failed to create depth pipeline for target without depth");
 			return;
 		}
+		const uint32_t maxPushConstants = owner.properties().limits.maxPushConstantsSize;
+		if (config.pushConstantBytes % 4 != 0 || config.pushConstantBytes > maxPushConstants)
+		{
+			m_error = acm::Error("failed to create pipeline: push constants of " + std::to_string(config.pushConstantBytes) + " bytes must be a multiple of 4 and at most the device's maxPushConstantsSize " + std::to_string(maxPushConstants));
+			return;
+		}
 		m_owner = &owner;
+		m_pushConstantBytes = config.pushConstantBytes;
 
 		VkPipelineShaderStageCreateInfo vertStage = {};
 		vertStage.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
@@ -188,6 +195,10 @@ namespace acm::vulkan
 			layoutInfo.setLayoutCount = 1;
 			layoutInfo.pSetLayouts = &setLayout;
 		}
+		// The device's range, not one of this pipeline's own size: Device::pushConstantRange.
+		const VkPushConstantRange pushConstants = owner.pushConstantRange();
+		layoutInfo.pushConstantRangeCount = 1;
+		layoutInfo.pPushConstantRanges = &pushConstants;
 		if (vkCreatePipelineLayout(owner.vkDevice(), &layoutInfo, nullptr, &m_layout) != VK_SUCCESS)
 		{
 			m_error = acm::Error("failed to create pipeline layout");
@@ -239,6 +250,7 @@ namespace acm::vulkan
 		m_colorFormat = std::exchange(other.m_colorFormat, VK_FORMAT_UNDEFINED);
 		m_depthFormat = std::exchange(other.m_depthFormat, VK_FORMAT_UNDEFINED);
 		m_sampleCount = std::exchange(other.m_sampleCount, VK_SAMPLE_COUNT_1_BIT);
+		m_pushConstantBytes = std::exchange(other.m_pushConstantBytes, 0u);
 		m_layout = std::exchange(other.m_layout, VK_NULL_HANDLE);
 		m_pipeline = std::exchange(other.m_pipeline, VK_NULL_HANDLE);
 		m_error = std::move(other.m_error);
@@ -298,6 +310,7 @@ namespace acm::vulkan
 		m_colorFormat = VK_FORMAT_UNDEFINED;
 		m_depthFormat = VK_FORMAT_UNDEFINED;
 		m_sampleCount = VK_SAMPLE_COUNT_1_BIT;
+		m_pushConstantBytes = 0;
 	}
 
 } // namespace acm::vulkan

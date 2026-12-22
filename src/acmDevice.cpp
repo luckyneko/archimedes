@@ -138,7 +138,12 @@ namespace acm
 
 	ComputePipeline Device::createComputePipeline(const Shader& compute, const DescriptorSetLayout& layout)
 	{
-		return m ? m->createComputePipeline(compute, layout) : ComputePipeline{};
+		return createComputePipeline(compute, layout, ComputePipelineConfig{});
+	}
+
+	ComputePipeline Device::createComputePipeline(const Shader& compute, const DescriptorSetLayout& layout, const ComputePipelineConfig& config)
+	{
+		return m ? m->createComputePipeline(compute, layout, config) : ComputePipeline{};
 	}
 
 	CommandPool Device::createCommandPool()

@@ -13,6 +13,7 @@
 #include "archimedes/vulkan/Device.h"
 #include "archimedes/vulkan/Shader.h"
 
+#include <string>
 #include <utility>
 
 namespace acm::vulkan
@@ -22,7 +23,7 @@ namespace acm::vulkan
 	// Lifetime
 	// -----------------------------------------------------------------------------
 
-	ComputePipeline::ComputePipeline(Device& owner, const acm::Shader& compute, const acm::DescriptorSetLayout& layout)
+	ComputePipeline::ComputePipeline(Device& owner, const acm::Shader& compute, const acm::DescriptorSetLayout& layout, const acm::ComputePipelineConfig& config)
 	{
 		if (!compute.valid() || !compute.backend() || &compute.backend()->owner() != &owner)
 		{
@@ -34,7 +35,14 @@ namespace acm::vulkan
 			m_error = acm::Error("failed to create compute pipeline from descriptor layout owned by another device");
 			return;
 		}
+		const uint32_t maxPushConstants = owner.properties().limits.maxPushConstantsSize;
+		if (config.pushConstantBytes % 4 != 0 || config.pushConstantBytes > maxPushConstants)
+		{
+			m_error = acm::Error("failed to create compute pipeline: push constants of " + std::to_string(config.pushConstantBytes) + " bytes must be a multiple of 4 and at most the device's maxPushConstantsSize " + std::to_string(maxPushConstants));
+			return;
+		}
 		m_owner = &owner;
+		m_pushConstantBytes = config.pushConstantBytes;
 		const VkShaderModule shaderModule = compute.backend()->vkShaderModule();
 		const VkDescriptorSetLayout setLayout = layout.valid() ? layout.backend()->vkLayout() : VK_NULL_HANDLE;
 		if (!shaderModule || (layout.valid() && !setLayout))
@@ -50,6 +58,10 @@ namespace acm::vulkan
 			layoutInfo.setLayoutCount = 1;
 			layoutInfo.pSetLayouts = &setLayout;
 		}
+		// The device's range, not one of this pipeline's own size: Device::pushConstantRange.
+		const VkPushConstantRange pushConstants = owner.pushConstantRange();
+		layoutInfo.pushConstantRangeCount = 1;
+		layoutInfo.pPushConstantRanges = &pushConstants;
 		if (vkCreatePipelineLayout(owner.vkDevice(), &layoutInfo, nullptr, &m_layout) != VK_SUCCESS)
 		{
 			m_error = acm::Error("failed to create compute pipeline layout");
@@ -96,6 +108,7 @@ namespace acm::vulkan
 		m_owner = std::exchange(other.m_owner, nullptr);
 		m_descriptorLayout = std::move(other.m_descriptorLayout);
 		m_descriptorLayoutIdentity = std::exchange(other.m_descriptorLayoutIdentity, nullptr);
+		m_pushConstantBytes = std::exchange(other.m_pushConstantBytes, 0u);
 		m_layout = std::exchange(other.m_layout, VK_NULL_HANDLE);
 		m_pipeline = std::exchange(other.m_pipeline, VK_NULL_HANDLE);
 		m_error = std::move(other.m_error);
@@ -147,6 +160,7 @@ namespace acm::vulkan
 			vkDestroyPipelineLayout(owner->vkDevice(), layout, nullptr);
 		m_descriptorLayout.reset();
 		m_descriptorLayoutIdentity = nullptr;
+		m_pushConstantBytes = 0;
 	}
 
 } // namespace acm::vulkan

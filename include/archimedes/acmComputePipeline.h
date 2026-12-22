@@ -13,8 +13,20 @@
 #include "archimedes/acmForward.h"
 #include "archimedes/acmResourceRef.h"
 
+#include <cstdint>
+
 namespace acm
 {
+	// Optional compute pipeline state (see Device::createComputePipeline).
+	struct ComputePipelineConfig
+	{
+		// Bytes of push constants the compute shader reads, from offset 0
+		// (CommandBuffer::pushConstants): a multiple of 4, at most the device's
+		// DeviceLimits::maxPushConstantsSize, which is 128 or more on every device. 0
+		// declares none. A dispatch with the pipeline is rejected until that many are pushed.
+		uint32_t pushConstantBytes{0};
+	};
+
 	// Copyable handle to a compute pipeline built from one compute shader and a
 	// descriptor layout for the resources the dispatch reads or writes.
 	class ComputePipeline

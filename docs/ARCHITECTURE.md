@@ -235,9 +235,10 @@ mode, line width 1 or no sample shading, and a sampler to isotropic filtering.
 **Device limits.** `DeviceLimits` ([acmDeviceInfo.h](../include/archimedes/acmDeviceInfo.h)) is
 the curated set of limits a caller sizes its work to: what bounds a render target drawn whole
 (`maxImageDimension2D`, `maxFramebufferWidth` and `maxFramebufferHeight`,
-`maxViewportDimensions`), `maxUniformBufferRange`, `maxStorageBufferRange` and
-`maxComputeWorkGroupCount`. It holds every limit a call is refused for exceeding (a descriptor
-write past a buffer range, a dispatch past the group count), so a caller can keep inside one
+`maxViewportDimensions`), `maxUniformBufferRange`, `maxStorageBufferRange`,
+`maxComputeWorkGroupCount` and `maxPushConstantsSize`. It holds every limit a call is refused for
+exceeding (a descriptor write past a buffer range, a dispatch past the group count, a pipeline
+declaring more push constants than the device holds), so a caller can keep inside one
 instead of learning it from the refusal. Enumeration fills `DeviceInfo::limits` from the physical
 device's properties, so a caller reads them before creating a device (`Instance::devices()`) or
 from one (`Device::deviceInfo()`). Limits are reported, not negotiated: `DeviceConfig` has nothing
@@ -365,6 +366,10 @@ rejected for:
 - a buffer bind, a readback copy or a compute descriptor bind whose resource has the wrong
   usage or layout (a vertex bind needs a `Vertex` buffer, a compute bind a set from the
   compute pipeline's layout);
+- `pushConstants` to a pipeline that declared none, of more bytes than it declared, or of
+  anything but a non-zero multiple of 4 bytes from non-null data;
+- a draw or `dispatch` whose bound pipeline declared more push-constant bytes than have been
+  pushed since `begin()`;
 - `dispatch` with no compute pipeline bound or past `maxComputeWorkGroupCount`, a readback
   buffer smaller than width × height × texel size, empty barrier stages, a transition to
   `ImageLayout::Undefined` or of a depth texture, a zero viewport extent.
@@ -502,8 +507,8 @@ required `vertex` and `fragment` shaders; its `geometry` slot is rejected until 
 supports it. `PipelineConfig` holds the optional state so independent knobs do not become
 overloads: `vertexLayout` (a `stride` plus `VertexAttribute`s for vertex buffer binding 0;
 empty means geometry comes from the shader), `descriptorLayout`, `depth`, `topology`,
-`cullMode`, `frontFace`, `blend` (`Opaque` or `AlphaBlend`), `polygonMode`, `lineWidth` and
-`minSampleShading`. A default-constructed config is the original smoke-test state
+`cullMode`, `frontFace`, `blend` (`Opaque` or `AlphaBlend`), `polygonMode`, `lineWidth`,
+`minSampleShading` and `pushConstantBytes`. A default-constructed config is the original smoke-test state
 (triangle list, no culling, clockwise front face, opaque, fill, width 1, no sample
 shading, no depth), which `PipelineConfig::Default()` names; `Mesh3D()`, `Sprite2D()` and
 `Wireframe(width)` are opt-in starting points to customize field by field.
@@ -513,6 +518,28 @@ as described under device features. Viewport and scissor are dynamic state.
 The backend `Pipeline` keeps its target's signature, which `bindPipeline` and the draws
 check against the active target, so an incompatible pair fails before Vulkan validation
 sees it.
+
+**Push constants.** `PipelineConfig::pushConstantBytes` (and `ComputePipelineConfig`'s, for a
+compute pipeline) declares how many bytes of push constants the pipeline's shaders read, from
+offset 0; creation refuses a size that is not a multiple of 4 or exceeds
+`DeviceLimits::maxPushConstantsSize`, which Vulkan guarantees is at least 128.
+`CommandBuffer::pushConstants(pipeline, data, bytes)` copies the bytes into the command buffer
+for the draws or dispatches recorded after it, inside or outside a rendering scope. They are
+the per-draw values a descriptor set would otherwise need rewriting or duplicating for: an
+index into a storage buffer of per-object or per-view records, say, so one set serves every
+draw of a pass (`test_pipeline.cpp`, `test_compute.cpp`).
+
+What a pipeline declares is what its pushes and draws are checked against, not what its
+Vulkan layout holds. Every pipeline layout declares the same range
+(`vulkan::Device::pushConstantRange`: the vertex, fragment and compute stages, offset 0, the
+device's whole limit), and every push names all of those stages. Vulkan counts the range in
+layout compatibility, so with one range on every layout two layouts differ only in their
+descriptor layout: a descriptor set bound through one pipeline stays bound for another
+whatever either declared, and the pushed bytes are one block a command buffer, read alike by
+whichever pipeline draws or dispatches next. The command buffer counts the bytes pushed since
+`begin()` and rejects a draw or dispatch whose pipeline declared more, so a shader whose block
+fits what its pipeline declared never reads constants that were not pushed
+([ROUGH-EDGES.md](ROUGH-EDGES.md) has what is not checked).
 
 ## Descriptor sets
 
@@ -571,11 +598,13 @@ in flight and select them with the renderer's `frameIndex`
 
 ## Compute
 
-`Device::createComputePipeline(shader, layout)` builds a `ComputePipeline` from one compute
-`Shader` and a pipeline layout made from a `DescriptorSetLayout`, with no rendering scope
-or fixed-function state. Record `bindComputePipeline`, `bindComputeDescriptorSet` (a set
-from that layout, with no dynamic descriptors) and `dispatch(gx, gy, gz)` outside any
-rendering scope. The resources it reads and writes are ordinary descriptors with
+`Device::createComputePipeline(shader, layout[, ComputePipelineConfig])` builds a
+`ComputePipeline` from one compute `Shader` and a pipeline layout made from a
+`DescriptorSetLayout` (and the config's push constants), with no rendering scope or
+fixed-function state. Record `bindComputePipeline`, `bindComputeDescriptorSet` (a set from that
+layout, with no dynamic descriptors), any `pushConstants`, and `dispatch(gx, gy, gz)` outside
+any rendering scope. A compute bind takes no dynamic offset: what varies between dispatches of
+one set goes in push constants. The resources it reads and writes are ordinary descriptors with
 `ShaderStage::Compute`, typically a host-visible `BufferUsage::Storage` buffer or a storage
 image. One-shot compute runs through `Device::submitSync(record)`. Per-frame compute that
 feeds the draws goes in the renderer's `prePass`, in the same command buffer as the draws
