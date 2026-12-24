@@ -118,6 +118,24 @@ consumer's own notices); staging copies the licences beside the library as
 loads the driver directly ([ARCHITECTURE.md](ARCHITECTURE.md#instance-devices-and-surfaces)),
 so it needs no environment.
 
+**Notices.** A consumer that ships a binary owes notice of the third-party components in it.
+`ACM_VULKAN_COMPONENTS` lists those Archimedes fetched or found, out of `VULKAN_HEADERS`,
+`VULKAN_LOADER`, `MOLTENVK` and `SWIFTSHADER`; read it after `acm_require_vulkan_runtime()`. The
+export is [acmVulkanNotices.cmake](../cmake/acmVulkanNotices.cmake), which `acmVulkan.cmake`
+includes; the licence files are set by `acmVulkan.cmake`, which stages the drivers' from them.
+Each listed `<id>` has:
+
+| Variable | Holds |
+|---|---|
+| `ACM_<id>_NAME`, `ACM_<id>_VERSION`, `ACM_<id>_SPDX` | its name, version and SPDX licence expression |
+| `ACM_<id>_LICENSES` | its licence files, as absolute paths |
+| `ACM_<id>_NOTICE` | how it is shipped, as lines to print; empty for the headers |
+| `ACM_<id>_PACKAGE_DIR` | the system package that supplied it, whose own files carry the licence; empty when it was fetched |
+| `ACM_SWIFTSHADER_COMMIT`, `ACM_SWIFTSHADER_PATCHES` | the upstream commit and the patches (empty when there are none), from the prebuilt's `MANIFEST.txt` |
+
+A component the consumer supplied itself is not listed, and nor is a local SwiftShader build with
+no licence texts. An unlisted id's variables mean nothing: the cache may hold an earlier configure's.
+
 **Launchers and direct launches.** `run_<target>.sh` exports `VK_ICD_FILENAMES` for a
 staged MoltenVK, plus `VK_LAYER_PATH` only if `VULKAN_SDK` was set at configure time
 (macOS gets validation layers only from the LunarG SDK), then runs the binary. Direct
@@ -135,9 +153,9 @@ The testbed binds GLFW to the vendored loader with `glfwInitVulkanLoader(vkGetIn
 so GLFW never loads a system `libvulkan`.
 
 CI's `add_subdirectory` smoke ([.github/subproject-smoke](../.github/subproject-smoke))
-provisions and stages the runtime and embeds a shader with `acm_embed_shaders`, all from a
-parent project's scope, and runs a binary that must find the CPU device and create that
-shader on it.
+provisions and stages the runtime, checks what `ACM_VULKAN_COMPONENTS` exports and embeds a
+shader with `acm_embed_shaders`, all from a parent project's scope, and runs a binary that
+must find the CPU device and create that shader on it.
 
 ## CMake options
 

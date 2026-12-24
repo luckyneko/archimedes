@@ -21,6 +21,10 @@
 include_guard(GLOBAL)
 include(FetchContent)
 
+# Each getter below sets ACM_<id>_LICENSES to the licence files of what it supplied, and hands the
+# component to acmVulkanNotices.cmake, which exports the rest of what a consumer's notices need.
+include("${CMAKE_CURRENT_LIST_DIR}/acmVulkanNotices.cmake")
+
 # Single source of truth for the Khronos SDK series. Override with -D if needed.
 set(ARCHIMEDES_VULKAN_SDK "1.4.341.0" CACHE STRING "Vulkan SDK series archimedes vendors (headers + loader)")
 set(ARCHIMEDES_MOLTENVK_VERSION "1.4.1" CACHE STRING "MoltenVK release (macOS portability ICD)")
@@ -49,6 +53,16 @@ function(acm_require_vulkan_headers)
 		FIND_PACKAGE_ARGS NAMES Vulkan
 	)
 	FetchContent_MakeAvailable(VulkanHeaders)
+
+	# LICENSE.md states the choice of licence; of the two texts, MIT's is the one to reproduce.
+	set(_licenses "")
+	if(vulkanheaders_SOURCE_DIR)
+		set(_licenses "${vulkanheaders_SOURCE_DIR}/LICENSE.md" "${vulkanheaders_SOURCE_DIR}/LICENSES/MIT.txt")
+		_acm_export_vulkan_headers("${ARCHIMEDES_VULKAN_SDK}" "")
+	elseif(VulkanHeaders_DIR)
+		_acm_export_vulkan_headers("${VulkanHeaders_VERSION}" "${VulkanHeaders_DIR}")
+	endif()
+	set(ACM_VULKAN_HEADERS_LICENSES "${_licenses}" CACHE STRING "The Vulkan headers' licence texts" FORCE)
 endfunction()
 
 # Ensure the Vulkan::Loader target exists: build the loader from source against
@@ -72,6 +86,8 @@ function(acm_require_vulkan_runtime)
 		DOWNLOAD_DIR "${CMAKE_SOURCE_DIR}/.cache/fetch/${_file}"
 	)
 	FetchContent_MakeAvailable(VulkanLoader)
+	set(ACM_VULKAN_LOADER_LICENSES "${vulkanloader_SOURCE_DIR}/LICENSE.txt" CACHE STRING "The Vulkan loader's licence text" FORCE)
+	_acm_export_vulkan_loader("${ARCHIMEDES_VULKAN_SDK}")
 
 	# On Apple the loader also builds vulkan-framework (a second full loader
 	# compile); we only link the plain loader, so drop it from the default build.
@@ -97,6 +113,7 @@ function(acm_require_vulkan_runtime)
 			set(_mvk_licenses "${moltenvk_SOURCE_DIR}/LICENSE")
 		endif()
 		set(ACM_MOLTENVK_LICENSES "${_mvk_licenses}" CACHE STRING "MoltenVK's licence text, to ship with the driver" FORCE)
+		_acm_export_moltenvk("${ARCHIMEDES_MOLTENVK_VERSION}")
 		message(STATUS "archimedes: vendored MoltenVK ${ARCHIMEDES_MOLTENVK_VERSION}")
 	endif()
 
@@ -185,6 +202,9 @@ function(_acm_require_cpu_driver)
 	set(ACM_SWIFTSHADER_LIB "${_lib}" CACHE FILEPATH "Staged SwiftShader CPU driver library" FORCE)
 	set(ACM_SWIFTSHADER_ICD "${_icd}" CACHE FILEPATH "Staged SwiftShader CPU driver ICD manifest" FORCE)
 	set(ACM_SWIFTSHADER_LICENSES "${_licenses}" CACHE STRING "SwiftShader's licence texts, to ship with the CPU driver" FORCE)
+	if(_licenses)
+		_acm_export_swiftshader("${_payload}")
+	endif()
 	message(STATUS "archimedes: CPU driver from ${_origin}")
 endfunction()
 

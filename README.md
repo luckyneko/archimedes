@@ -94,8 +94,11 @@ glslang built from source on the first call ([docs/TOOLING.md](docs/TOOLING.md#g
 
 SwiftShader and MoltenVK are Apache-2.0: their licence texts are staged beside them
 (`vulkan/vk_swiftshader.LICENSE.txt`, `vulkan/vk_swiftshader.THIRD_PARTY_LICENSES.txt`,
-`vulkan/MoltenVK.LICENSE`) and listed in `ACM_SWIFTSHADER_LICENSES` / `ACM_MOLTENVK_LICENSES`
-for your own notices — ship them with the binary.
+`vulkan/MoltenVK.LICENSE`) — ship them with the binary. For your own notices,
+`ACM_VULKAN_COMPONENTS` lists every third-party component archimedes supplied, with each one's
+name, version, licence and licence files
+([cmake/acmVulkanNotices.cmake](cmake/acmVulkanNotices.cmake),
+[docs/TOOLING.md](docs/TOOLING.md#the-vulkan-runtime)).
 
 The CPU driver comes from a pinned prebuilt where one is published for the host
 (linux-x64, macos-arm64, windows-x64); elsewhere configure warns and stages nothing. Set
